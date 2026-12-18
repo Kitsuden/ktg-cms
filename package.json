@@ -1,0 +1,57 @@
+{
+  "name": "ktg-cms",
+  "version": "0.1.0",
+  "private": true,
+  "description": "KTG Web CMS: the writing room for gaming sites on Kitsuden. A SvelteKit app of its own that talks only to kon-blog's routes and the few core routes it needs",
+  "type": "module",
+  "packageManager": "pnpm@10.29.2",
+  "imports": {
+    "#lib": "./src/lib",
+    "#lib/*": "./src/lib/*"
+  },
+  "license": "UNLICENSED",
+  "scripts": {
+    "dev": "vite dev --port 4430 --strictPort",
+    "build": "vite build",
+    "preview": "vite preview --port 4430 --strictPort",
+    "start": "node build",
+    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@fontsource-variable/inter": "^5.3.0",
+    "@fontsource-variable/inter-tight": "^5.3.0",
+    "@fontsource-variable/jetbrains-mono": "^5.3.0",
+    "@sveltejs/adapter-node": "^6.0.6",
+    "@sveltejs/kit": "^3.1.1",
+    "@sveltejs/vite-plugin-svelte": "^7.0.0",
+    "@types/node": "^22.20.7",
+    "jsdom": "^26.1.0",
+    "marked": "^16.4.0",
+    "prosemirror-commands": "^1.7.2",
+    "prosemirror-dropcursor": "^1.8.4",
+    "prosemirror-gapcursor": "^1.4.1",
+    "prosemirror-history": "^1.5.3",
+    "prosemirror-inputrules": "^1.7.0",
+    "prosemirror-keymap": "^1.2.3",
+    "prosemirror-model": "^1.25.13",
+    "prosemirror-schema-list": "^1.6.1",
+    "prosemirror-state": "^1.4.4",
+    "prosemirror-transform": "^1.13.0",
+    "prosemirror-view": "^1.44.4",
+    "svelte": "^5.57.1",
+    "svelte-check": "^4.3.0",
+    "tallao": "link:../tallao-editor",
+    "typescript": "^6.0.0",
+    "vite": "^8.0.12",
+    "vitest": "^4.0.0"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}

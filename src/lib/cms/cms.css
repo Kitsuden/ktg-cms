@@ -1,0 +1,178 @@
+/*
+ * KTG Web CMS — KTG's colours (the logo's violet → blue → cyan, as in KTG Bot), calmer for
+ * writing: the frame keeps the brand, the page you write on is quiet. Each colour has one job:
+ * cyan for what is on or selected, violet for the brand's own voice, yellow for what needs a look,
+ * mint for what is live. The brand gradient is for the mark and the thin rule over the frame, and
+ * nothing else. Faces follow Kitsuden's fonts.md for product panels: Inter Tight for headings,
+ * Inter for text and interface, JetBrains Mono for slugs and ids.
+ */
+
+:root {
+  --ta-font-sans: "Inter Variable", "Inter", system-ui, sans-serif;
+  --ta-font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+  --c-display: "Inter Tight Variable", "Inter Tight", "Inter Variable", system-ui, sans-serif;
+  --c-brand: linear-gradient(110deg, #9045e4 0%, #6189e8 50%, #3dc1ea 100%);
+  --c-read: 44rem;
+  --ta-weight-strong: 560;
+  --ta-label-case: none;
+  --ta-label-tracking: 0;
+}
+
+:root,
+[data-tallao-theme="dark"] {
+  --ta-bg: 12 13 24;
+  --ta-surface: 18 20 34;
+  --ta-elevated: 26 29 46;
+  --ta-subtle: 34 38 60;
+  --ta-border: 46 51 78;
+  --ta-text: 236 238 250;
+  --ta-text-dim: 176 182 210;
+  --ta-muted: 142 148 180;
+  --ta-accent: 61 193 234;
+  --ta-accent-hover: 120 214 240;
+  --ta-accent-dim: 32 120 150;
+  --ta-on-accent: 6 18 28;
+  --ta-accent-2: 166 112 242;
+  --ta-accent-2-dim: 120 70 200;
+  --ta-on-accent-2: 255 255 255;
+  --ta-accent-fill: #3dc1ea;
+  --ta-accent-fill-hover: #78d6f0;
+}
+
+[data-tallao-theme="light"] {
+  --ta-bg: 246 246 251;
+  --ta-surface: 255 255 255;
+  --ta-elevated: 255 255 255;
+  --ta-subtle: 238 239 247;
+  --ta-border: 218 220 234;
+  --ta-text: 20 22 40;
+  --ta-text-dim: 70 74 104;
+  --ta-muted: 98 102 132;
+  --ta-accent: 14 116 144;
+  --ta-accent-hover: 21 94 117;
+  --ta-accent-dim: 165 225 240;
+  --ta-on-accent: 255 255 255;
+  --ta-accent-2: 112 48 196;
+  --ta-accent-2-dim: 112 48 196;
+  --ta-accent-fill: #0e7490;
+  --ta-accent-fill-hover: #155e75;
+}
+
+html,
+body {
+  background: rgb(var(--ta-bg));
+  color: rgb(var(--ta-text));
+  font-family: var(--ta-font-sans);
+}
+
+h1,
+h2,
+h3,
+.c-display {
+  font-family: var(--c-display);
+  letter-spacing: -0.01em;
+}
+
+.c-mono {
+  font-family: var(--ta-font-mono);
+  font-size: 0.8125rem;
+}
+
+.c-dim {
+  color: rgb(var(--ta-text-dim));
+}
+
+.c-muted {
+  color: rgb(var(--ta-muted));
+}
+
+/* The thin brand rule over the frame: the one place the gradient lives besides the mark. */
+.c-rule {
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: var(--c-brand);
+  z-index: 60;
+  pointer-events: none;
+}
+
+.c-page {
+  display: grid;
+  gap: 1.25rem;
+  padding-block-end: 3rem;
+}
+
+.c-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+}
+
+.c-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.c-stack {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.c-panel {
+  background: rgb(var(--ta-surface));
+  border: 1px solid rgb(var(--ta-border));
+  border-radius: var(--ta-radius-lg);
+  padding: 1rem;
+}
+
+.c-panel h2,
+.c-panel h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.c-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+
+.c-list > li + li {
+  border-top: 1px solid rgb(var(--ta-border) / 0.7);
+}
+
+.c-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.c-link:hover {
+  color: rgb(var(--ta-accent));
+}
+
+.c-link:focus-visible {
+  outline: 2px solid rgb(var(--ta-accent));
+  outline-offset: 2px;
+  border-radius: var(--ta-radius-sm);
+}
+
+.c-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (pointer: coarse) {
+  .c-touch {
+    min-height: 2.75rem;
+  }
+}

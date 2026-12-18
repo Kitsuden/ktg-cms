@@ -1,0 +1,284 @@
+/**
+ * What kon-blog 2.3.0 and the core answer, as far as this app reads it. Each shape follows the
+ * route's output schema (kon-blog `src/schemas.ts`, `src/editorial.ts`, `src/workflow.ts`).
+ */
+
+export type PostStatus = "draft" | "published" | "scheduled" | "archived";
+export type ReviewState = "none" | "requested" | "approved" | "changes_requested";
+export type Layout = "article" | "tips";
+
+/** A block of a post: `{ id, type, data, order }` (`ContentBlock`, shared render-blocks.ts). */
+export interface ContentBlock {
+  id: string;
+  type: string;
+  data: Record<string, unknown>;
+  order?: number;
+}
+
+export interface SaveWarning {
+  code: "unknown-block-type";
+  type: string;
+  blockIds: string[];
+  message: string;
+}
+
+export interface Post {
+  id: string;
+  title: string;
+  slug: string;
+  excerpt: string | null;
+  content: unknown;
+  status: PostStatus;
+  publishedAt: string | null;
+  plannedAt?: string | null;
+  authorId: string | null;
+  author?: { id: string; displayName: string; image: string | null } | null;
+  metaTitle: string | null;
+  metaDescription: string | null;
+  featuredImageId: string | null;
+  blocks: ContentBlock[] | null;
+  commentsEnabled: boolean | null;
+  layout: string | null;
+  locale: string;
+  translationGroupId: string | null;
+  gameIds?: string[];
+  tagIds?: string[];
+  reviewState?: ReviewState;
+  blocksHtml?: string;
+  /** kon-blog 2.4.0: who can read it. Older kon-blog: absent (everything is public). */
+  access?: Access;
+  accessTierIds?: string[] | null;
+  /** kon-blog 2.4.0: email on publish. null/absent: kon-newsletter's default (the first newsletter). */
+  emailMode?: EmailMode | null;
+  emailNewsletterId?: string | null;
+  /** kon-blog 2.4.0: the game version the article was written for. */
+  gamePatch?: string | null;
+  warnings?: SaveWarning[];
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface PostRow extends Omit<Post, "blocks" | "content"> {
+  categories?: { id: string; name: string; slug: string }[];
+  gameIds: string[];
+}
+
+export interface Page<T> {
+  docs: T[];
+  totalDocs: number;
+  totalPages: number;
+  page: number;
+  hasNextPage: boolean;
+  hasPrevPage: boolean;
+}
+
+/** The fields a save may send (kon-blog createPostSchema / updatePostSchema). */
+export interface PostInput {
+  title?: string;
+  slug?: string;
+  content?: string;
+  excerpt?: string;
+  metaTitle?: string;
+  metaDescription?: string;
+  status?: PostStatus;
+  publishedAt?: string | null;
+  plannedAt?: string | null;
+  featuredImageId?: string;
+  blocks?: ContentBlock[];
+  gameIds?: string[];
+  commentsEnabled?: boolean;
+  layout?: Layout;
+  locale?: string;
+  translationGroupId?: string | null;
+  access?: Access;
+  accessTierIds?: string[] | null;
+  emailMode?: EmailMode | null;
+  emailNewsletterId?: string | null;
+  gamePatch?: string | null;
+  expectedUpdatedAt?: string;
+}
+
+export type Access = "public" | "members" | "paid";
+export type EmailMode = "web_and_email" | "email_only" | "none";
+
+export interface PostSummary {
+  id: string;
+  title: string;
+  slug: string;
+  locale: string;
+  status: PostStatus;
+  authorId: string | null;
+  reviewState: ReviewState;
+  reviewRequestedBy: string | null;
+  reviewRequestedAt: string | null;
+  publishedAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface CalendarEntry {
+  id: string;
+  title: string;
+  slug: string;
+  locale: string;
+  status: PostStatus;
+  date: string;
+  plannedAt?: string | null;
+  publishedAt?: string | null;
+}
+
+export interface LockState {
+  locked: boolean;
+  mine: boolean;
+  holder: { id: string; name: string | null } | null;
+  expiresAt: string | null;
+}
+
+export interface AutosaveSnapshot {
+  title?: string;
+  excerpt?: string | null;
+  metaTitle?: string | null;
+  metaDescription?: string | null;
+  blocks?: ContentBlock[];
+  layout?: Layout;
+  baseUpdatedAt?: string;
+}
+
+export interface Autosave {
+  id: string;
+  snapshot: AutosaveSnapshot;
+  savedAt: string;
+  postUpdatedAt: string | null;
+  stale: boolean;
+}
+
+export interface Writer {
+  id: string;
+  name: string;
+  image: string | null;
+}
+
+export interface RevisionSummary {
+  id: string;
+  kind: "revision" | "autosave";
+  savedBy: string | null;
+  writer: Writer | null;
+  title: string | null;
+  words: number;
+  createdAt: string;
+  postUpdatedAt: string | null;
+}
+
+export interface Revision extends RevisionSummary {
+  snapshot: Record<string, unknown>;
+}
+
+export interface Translation {
+  id: string;
+  locale: string;
+  slug: string;
+  title: string;
+  status: PostStatus;
+  updatedAt: string | null;
+  current: boolean;
+  translatedFromId: string | null;
+  outdated: boolean;
+}
+
+export interface TranslationList {
+  groupId: string | null;
+  docs: Translation[];
+  missingLocales: string[];
+}
+
+export interface Note {
+  id: string;
+  body: string;
+  author: { id: string; name: string | null } | null;
+  resolved: boolean;
+  resolvedBy: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+}
+
+export interface PreviewLink {
+  token: string;
+  path: string;
+  expiresAt: string;
+}
+
+export interface SeoCheck {
+  valid: boolean;
+  warnings: string[];
+  [key: string]: unknown;
+}
+
+export interface MediaItem {
+  id: string;
+  filename: string;
+  mimeType: string;
+  url: string;
+  altText?: string | null;
+  caption?: string | null;
+  width?: number | null;
+  height?: number | null;
+  /** Core media: where crops keep the subject (0–1 each). */
+  focalPoint?: { x: number; y: number } | null;
+}
+
+export interface MediaChanges {
+  altText?: string;
+  caption?: string;
+  focalPoint?: { x: number; y: number } | null;
+}
+
+export interface Game {
+  id: string;
+  title: string;
+  slug: string;
+  /** kon-games: the game's current version, for the outdated-patch notice. */
+  currentPatch?: string | null;
+}
+
+/** A membership plan (kon-members `GET /tiers`). */
+export interface Tier {
+  id: string;
+  name: string;
+  level?: number;
+}
+
+/** A newsletter list (kon-newsletter `GET /newsletters`). */
+export interface Newsletter {
+  id: string;
+  name: string;
+}
+
+export interface PickItem {
+  id: string;
+  slug: string;
+  name: string;
+  game: string | null;
+}
+
+export interface Session {
+  user: { id: string; name: string; email: string; role?: string | null; image?: string | null };
+}
+
+/** An answer that was not 2xx, with what the API said. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly body: Record<string, unknown> = {},
+  ) {
+    super(message);
+  }
+  /** 409 from a lock held by someone else (kon-blog `lockedAnswer`). */
+  get locked(): { name: string | null; expiresAt: string } | null {
+    const lock = this.body.lock as { name?: string | null; expiresAt?: string } | undefined;
+    return this.status === 409 && lock?.expiresAt ? { name: lock.name ?? null, expiresAt: lock.expiresAt } : null;
+  }
+  /** 409 from expectedUpdatedAt: someone saved after this copy was opened. */
+  get conflict(): boolean {
+    return this.status === 409 && "currentUpdatedAt" in this.body;
+  }
+}
