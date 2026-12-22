@@ -5,6 +5,7 @@
  * autosaves marked `stale`, revisions on every text change, and the review states.
  */
 import type { CmsApi, ListQuery } from "./client.ts";
+import { DEMO_BLOCK_TYPES } from "./demo-block-types.ts";
 import type {
   Autosave,
   AutosaveSnapshot,
@@ -154,7 +155,11 @@ function seed(): Store {
       status: "draft",
       reviewState: "requested",
       plannedAt: iso(now + 2 * day),
-      blocks: [rt("t1", 0, "<h2>Piso 1</h2><p>Lleva un sanador.</p><details><summary>Truco</summary><p>Salta la primera ola.</p></details>", "html")],
+      blocks: [
+        rt("t1", 0, "<h2>Piso 1</h2><p>Lleva un sanador.</p><details><summary>Truco</summary><p>Salta la primera ola.</p></details>", "html"),
+        // A type this editor has no form of its own for: the form comes from the core's declaration.
+        { id: "c1", type: "stat-compare", order: 1, data: { datasetId: "", title: "Soportes frente a frente", note: "" } },
+      ],
       updatedAt: iso(now - 1 * day),
     }),
     base({
@@ -308,6 +313,14 @@ export function demoApi(siteOfQuery: (q: Record<string, string>) => string): Cms
     publishedAt: p.publishedAt,
     updatedAt: p.updatedAt,
   });
+  /** kon-blog's `block-keys.ts`: a block saved with a 0.8 key the 0.9 contract renamed is refused. */
+  const refuseOldKeys = (blocks: unknown) => {
+    for (const b of Array.isArray(blocks) ? (blocks as { id?: string; type?: string; data?: Record<string, unknown> }[]) : []) {
+      if (b?.type !== "deck" || !b.data) continue;
+      const old = ["titulo", "nota"].filter((k) => k in b.data!);
+      if (old.length) throw new ApiError(422, `Block ${b.id} (deck) uses 0.8 keys: ${old.join(", ")}. Use title and note.`, { blockId: b.id });
+    }
+  };
   const warnings = (p: Post) => {
     const known = new Set(["richtext", "tier-list", "deck", "embed", "image-gallery", "callout", "character-builder", "game-map", "smart-grid", "streamer-widget", "comparison-slider", "divider", "paywall"]);
     const unknown = new Map<string, string[]>();
@@ -483,6 +496,7 @@ export function demoApi(siteOfQuery: (q: Record<string, string>) => string): Cms
     async createPost(input: PostInput, siteId?: string) {
       await wait();
       const body = wire(input);
+      refuseOldKeys(body.blocks);
       const now = iso(Date.now());
       const p: DemoPost = {
         id: uuid(),
@@ -534,6 +548,7 @@ export function demoApi(siteOfQuery: (q: Record<string, string>) => string): Cms
       if (body.expectedUpdatedAt && p.updatedAt && new Date(p.updatedAt).getTime() !== new Date(body.expectedUpdatedAt).getTime()) {
         throw new ApiError(409, "Someone saved this post after you opened it.", { error: "Conflict", currentUpdatedAt: p.updatedAt });
       }
+      refuseOldKeys(body.blocks);
       const before = textOf(p);
       const { expectedUpdatedAt: _e, ...rest } = body;
       Object.assign(p, rest);
@@ -795,6 +810,28 @@ export function demoApi(siteOfQuery: (q: Record<string, string>) => string): Cms
     async emailTest(id) {
       await wait(300);
       find(id);
+    },
+    async blockTypes() {
+      await wait(60);
+      return structuredClone(DEMO_BLOCK_TYPES);
+    },
+    /** The demo's lists: tier lists, games and two data sets; any other list is not here. */
+    async remoteOptions(source) {
+      await wait(120);
+      const rows: Record<string, Record<string, unknown>[]> = {
+        "/tierlist/templates": [
+          { slug: "meta-2-1", title: "Meta del parche 2.1" },
+          { slug: "soportes-2-1", title: "Mejores soportes 2.1" },
+        ],
+        "/games": DEMO_GAMES.map((g) => ({ slug: g.slug, title: g.title })),
+        "/data-sets": [
+          { id: "ds-wuwa-resonators", name: "Resonadores de Wuthering Waves" },
+          { id: "ds-hsr-characters", name: "Personajes de Honkai: Star Rail" },
+        ],
+      };
+      const list = rows[source.endpoint];
+      if (!list) throw new ApiError(404, "Not found");
+      return list.map((r) => ({ value: String(r[source.valueKey]), label: String(r[source.labelKey] ?? r[source.valueKey]) }));
     },
     async tierLists() {
       await wait(80);

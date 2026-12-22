@@ -41,7 +41,8 @@
   import { useCms } from "#lib/cms/app.svelte.ts";
   import { htmlOf, wordsOf } from "#lib/cms/blocks.ts";
   import CardBody from "#lib/cms/CardBody.svelte";
-  import { HINT_KIND, siteCards } from "#lib/cms/cards.ts";
+  import { blockSpecs, loadBlockSpecs } from "#lib/cms/block-specs.svelte.ts";
+  import { CARD_BY_KIND, HINT_KIND, siteCards } from "#lib/cms/cards.ts";
   import { checks, type Check } from "#lib/cms/checks.ts";
   import { Draft } from "#lib/cms/draft.svelte.ts";
   import { ago, fromLocalInput, language, STATUS } from "#lib/cms/format.ts";
@@ -61,6 +62,8 @@
 
   let { params }: PageProps = $props();
   const cms = useCms();
+  // The core's declared block types (V2): the card forms and the checks read them.
+  loadBlockSpecs(cms.api);
   const site = $derived(cms.site(params.site)!);
   const back = $derived(cms.href(`/${params.site}/articulos`));
 
@@ -125,6 +128,13 @@
       ...(c.kind === "paywall" && !draft?.supports24 ? { menu: false } : {}),
     })),
     { kind: HINT_KIND, label: "Nota de la plantilla", menu: false },
+    // Kinds the article may already hold but the / menu does not offer here: the cards this site
+    // does not draw, and the types only the core declares (V2). They get their form; inserting one
+    // stays for the sites that draw it.
+    ...cardsOfSite.missing.map((c) => ({ kind: c.kind, label: c.label, menu: false })),
+    ...[...blockSpecs.byType.values()]
+      .filter((t) => !CARD_BY_KIND.has(t.type))
+      .map((t) => ({ kind: t.type, label: t.label?.es ?? t.type, menu: false })),
   ]);
 
   // Outdated-patch notice: the post was written for a version and its game is on another one.
@@ -173,6 +183,7 @@
       hasGames: (draft.post?.gameIds?.length ?? 0) > 0,
       warned: draft.warned,
       ...(draft.supports24 ? { access: draft.access, emailMode: draft.emailMode } : {}),
+      specs: blockSpecs.byType,
     });
   }
 

@@ -257,6 +257,49 @@ export interface Newsletter {
   name: string;
 }
 
+/** A text the core serves in its two languages (`@kitsuden/shared` block-fields). */
+export interface SpecText {
+  en: string;
+  es: string;
+}
+
+/** How a block field is filled in (core 0.9.x, `GET /api/page-builder/block-types` `fields`). */
+export type BlockInput = "text" | "textarea" | "url" | "select" | "number" | "boolean" | "json" | "image" | "gallery" | "remote-select";
+
+/** Where a `remote-select` takes its options from: a list another kon answers. */
+export interface RemoteSource {
+  /** Relative to `/api`, e.g. `/tierlist/templates`. */
+  endpoint: string;
+  listKey: string;
+  valueKey: string;
+  labelKey: string;
+}
+
+export interface BlockFieldSpec {
+  key: string;
+  /** A newer core may add inputs: an editor that does not know one shows it as text. */
+  input: BlockInput | (string & {});
+  label: SpecText;
+  required?: boolean;
+  placeholder?: SpecText | string;
+  help?: SpecText;
+  options?: { value: string; label: SpecText }[];
+  source?: RemoteSource;
+}
+
+/** One block type as the core serves it. `fields` only where the core declares them (#114). */
+export interface BlockTypeSpec {
+  type: string;
+  label?: SpecText;
+  described?: boolean;
+  fields?: BlockFieldSpec[];
+}
+
+export interface RemoteOption {
+  value: string;
+  label: string;
+}
+
 export interface PickItem {
   id: string;
   slug: string;

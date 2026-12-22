@@ -10,6 +10,9 @@
  *   it is emailed;
  * - `/api/releases`, `/api/releases/kinds`, `/api/releases/:id[/items[/:itemId]|/publish|/revert]`:
  *   the core's content releases, for «Día de parche»;
+ * - `/api/page-builder/block-types` (GET): the core's block types and their declared fields, for
+ *   the card forms; `/api/data-sets`, `/api/builder/definitions`, `/api/cardsim/games` (GET): the
+ *   lists a card field picks from;
  * - the core's account routes in AUTH_ROUTES, and its first run in SYSTEM_ROUTES.
  *
  * Nothing else goes through. It forwards the person's own cookie and holds no credential, so
@@ -55,6 +58,12 @@ const MOUNTS: { prefix: string; upstream: string; rest: RegExp | null; methods: 
   { prefix: "/api/newsletter/newsletters", upstream: "/api/newsletter/newsletters", rest: null, methods: new Set(["GET"]) },
   { prefix: "/api/tierlist/templates", upstream: "/api/tierlist/templates", rest: null, methods: new Set(["GET"]) },
   { prefix: "/api/maps/maps", upstream: "/api/maps/maps", rest: null, methods: new Set(["GET"]) },
+  // Card forms (V2): the core's block types with their declared fields, and the lists a
+  // `remote-select` field picks from. Reads only, the exact list and nothing under it.
+  { prefix: "/api/page-builder/block-types", upstream: "/api/page-builder/block-types", rest: null, methods: new Set(["GET"]) },
+  { prefix: "/api/data-sets", upstream: "/api/data-sets", rest: null, methods: new Set(["GET"]) },
+  { prefix: "/api/builder/definitions", upstream: "/api/builder/definitions", rest: null, methods: new Set(["GET"]) },
+  { prefix: "/api/cardsim/games", upstream: "/api/cardsim/games", rest: null, methods: new Set(["GET"]) },
   // «Día de parche»: the core's content releases (docs/releases.md), the list, one, its changes,
   // and publishing or reverting it.
   {

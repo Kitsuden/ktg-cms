@@ -8,6 +8,7 @@ import type {
   AiTranslation,
   Autosave,
   AutosaveSnapshot,
+  BlockTypeSpec,
   CalendarEntry,
   Game,
   LockState,
@@ -22,6 +23,8 @@ import type {
   PostRow,
   PostSummary,
   PreviewLink,
+  RemoteOption,
+  RemoteSource,
   Release,
   ReleaseFields,
   ReleaseItem,
@@ -108,6 +111,10 @@ export interface CmsApi {
   newsletters(): Promise<Newsletter[]>;
   emailTest(id: string): Promise<void>;
   tierLists(game?: string): Promise<PickItem[]>;
+  /** The block types the core declares, with their fields (core #114). Empty on an older core. */
+  blockTypes(): Promise<BlockTypeSpec[]>;
+  /** The options of a `remote-select` field, from the list another kon answers. */
+  remoteOptions(source: RemoteSource): Promise<RemoteOption[]>;
   maps(game?: string): Promise<PickItem[]>;
   // AI translation (kon-blog 2.5.0)
   /** Whether AI translation can run here; `null` when this kon-blog has none or it is not for this account. */
@@ -321,6 +328,27 @@ export function httpApi(base: string, fetcher: Fetch, onExpired: () => void): Cm
         .filter((t) => t.slug)
         .map((t) => ({ id: t.id, slug: t.slug as string, name: t.title, game: t.game })),
     maps: async (game) => (await call<{ data: PickItem[] }>("GET", "/api/maps/maps", undefined, { game })).data,
+
+    // GET /api/page-builder/block-types (core, public). `fields` arrived with #114; an older core
+    // serves `schema` only, and the editor keeps its own forms.
+    blockTypes: async () => {
+      try {
+        const r = await call<{ blockTypes?: BlockTypeSpec[] }>("GET", "/api/page-builder/block-types");
+        return Array.isArray(r.blockTypes) ? r.blockTypes : [];
+      } catch {
+        return [];
+      }
+    },
+    // A remote-select's list (GET /api<endpoint>). The CMS proxy lets through only the lists it
+    // mounts; anything else fails and the form falls back to typing the value.
+    remoteOptions: async (source) => {
+      if (!/^\/[a-z0-9/-]+$/.test(source.endpoint)) throw new ApiError(400, "Not a list this editor reads");
+      const r = await call<Record<string, unknown>>("GET", `/api${source.endpoint}`);
+      const rows = Array.isArray(r[source.listKey]) ? (r[source.listKey] as Record<string, unknown>[]) : [];
+      return rows
+        .filter((row) => row && row[source.valueKey] != null && row[source.valueKey] !== "")
+        .map((row) => ({ value: String(row[source.valueKey]), label: String(row[source.labelKey] ?? row[source.valueKey]) }));
+    },
 
     // GET /api/blog/ai/settings (kon-blog 2.5.0). An older kon-blog answers 404 (the path falls on
     // get-post); an account the policy leaves out, 403: no AI here, not an error.

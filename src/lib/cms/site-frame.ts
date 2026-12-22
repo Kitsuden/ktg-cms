@@ -27,7 +27,8 @@
 import { escapeHTML, type EditorDoc } from "tallao/editor";
 
 import { htmlOf } from "./blocks.ts";
-import { CARD_BY_KIND, HINT_KIND } from "./cards.ts";
+import { specOf } from "./block-specs.svelte.ts";
+import { cardDef, HINT_KIND } from "./cards.ts";
 
 export const PROTOCOL_VERSION = 1;
 
@@ -95,7 +96,7 @@ export function targetOf(message: SiteMessage, indexOfBlock: (id: string) => num
 /** The card as the reader would roughly see it when the site cannot draw it here. */
 function cardHTML(kind: string, data: Record<string, unknown>): string {
   if (kind === HINT_KIND) return "";
-  const def = CARD_BY_KIND.get(kind);
+  const def = cardDef(kind, specOf(kind));
   if (kind === "image-gallery" && Array.isArray(data.images)) {
     return data.images
       .map((i: Record<string, unknown>) => `<figure><img src="${escapeHTML(String(i.url ?? ""))}" alt="${escapeHTML(String(i.alt ?? ""))}">${i.caption ? `<figcaption>${escapeHTML(String(i.caption))}</figcaption>` : ""}</figure>`)
