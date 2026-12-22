@@ -4,6 +4,10 @@
   Notas and Historial. Cards are nodes of the document; the text between them is saved as
   `richtext` blocks (blocks.ts). Autosave, the lock and the conflict rules live in draft.svelte.ts.
 
+  «En la web» (Ctrl+Shift+E) puts the site's preview next to the text: a click on a block there takes
+  the editor to it (site-frame.ts), and the page reads the article again after each autosave
+  (site-link.ts: a published post is never saved to preview it).
+
   Keys: Ctrl+S saves, Ctrl+Shift+P previews, Ctrl+. focus mode, Ctrl+\ the panel, Ctrl+/ the raw
   HTML, ? the list of keys. The editor's own keys (/ menu, Ctrl+K link, Markdown shortcuts) are
   tallao's BlockEditor's.
@@ -14,6 +18,7 @@
   import { page } from "$app/state";
   import {
     Alert,
+    AvatarGroup,
     Badge,
     Button,
     ConfirmDialog,
@@ -30,8 +35,9 @@
     Textarea,
     toast,
   } from "tallao";
-  import { BlockEditor, parseHTML, plainText, type CardKind, type EditorNode, type LinkSuggestion } from "tallao/editor";
+  import { BlockEditor, parseHTML, plainText, type CardKind, type EditorDoc, type EditorNode, type LinkSuggestion } from "tallao/editor";
 
+  import type { PresenceState } from "#lib/api/presence.ts";
   import { useCms } from "#lib/cms/app.svelte.ts";
   import { htmlOf, wordsOf } from "#lib/cms/blocks.ts";
   import CardBody from "#lib/cms/CardBody.svelte";
@@ -44,7 +50,12 @@
   import NotesPanel from "#lib/cms/panels/NotesPanel.svelte";
   import PublishPanel from "#lib/cms/panels/PublishPanel.svelte";
   import SeoPanel from "#lib/cms/panels/SeoPanel.svelte";
+  import { knownPeople, othersIn, presenceLabel } from "#lib/cms/presence-people.ts";
   import Preview from "#lib/cms/Preview.svelte";
+  import { openCard } from "#lib/cms/reveal.svelte.ts";
+  import SiteFrame from "#lib/cms/SiteFrame.svelte";
+  import { approximationHTML, originOf, targetOf, type SiteMessage } from "#lib/cms/site-frame.ts";
+  import { siteLink, type SiteLink } from "#lib/cms/site-link.ts";
 
   import type { PageProps } from "./$types";
 
@@ -82,6 +93,24 @@
       replaceState(url, {});
     });
   });
+
+  // Who else has this article open (the core's presence room, presence.ts). Keyed by the id: a
+  // save replaces `post` with the same id, and that must not leave and rejoin the room.
+  const postId = $derived(draft?.post?.id ?? null);
+  let presence = $state<PresenceState>({ status: "connecting", people: [] });
+  $effect(() => {
+    const id = postId;
+    if (!id) return;
+    const stop = untrack(() => cms.api.watchPresence(id, (s) => (presence = s)));
+    return () => {
+      stop();
+      presence = { status: "connecting", people: [] };
+    };
+  });
+  const others = $derived(
+    othersIn(presence.people, cms.session?.user.id, knownPeople([cms.session?.user, draft?.post?.author, draft?.lockHolder, draft?.lock?.holder])),
+  );
+  const othersLabel = $derived(presenceLabel(others));
 
   const cardsOfSite = $derived(siteCards(site));
   const offered = $derived(new Set(cardsOfSite.offered.map((c) => c.kind)));
@@ -169,13 +198,79 @@
     }
   }
 
-  async function previewToken(): Promise<string | null> {
-    if (draft.state === "dirty" && !(await draft.save())) return null;
-    try {
-      return (await cms.api.createPreviewLink(draft.id)).token;
-    } catch {
-      return null;
+  // ── Editar en la web ─────────────────────────────────────────────────────
+  type Size = "desktop" | "tablet" | "mobile";
+  const SITE_WIDTH: Record<Size, number> = { desktop: 1280, tablet: 820, mobile: 390 };
+  let onSite = $state(false);
+  let siteSize = $state<Size>("desktop");
+  let siteFrame = $state<ReturnType<typeof SiteFrame> | null>(null);
+  let onSiteLink = $state<SiteLink | null>(null);
+  let siteLoading = $state(false);
+  let siteConnected = $state(false);
+  let siteWaited = $state(false);
+  let approx = $state<{ title: string; doc: EditorDoc } | null>(null);
+  const siteOrigin = $derived(originOf(site.previewUrl));
+  const approxSrcdoc = $derived(onSite && !site.previewUrl && approx ? approximationHTML(approx.title, approx.doc) : "");
+  let lastSync = 0;
+
+  const syncedAt = () => Math.max(draft?.autosavedAt ?? 0, draft?.savedAt ?? 0);
+  const snapshot = () => (approx = { title: draft.title, doc: $state.snapshot(draft.doc) as EditorDoc });
+
+  async function openSite() {
+    onSite = true;
+    siteConnected = false;
+    siteWaited = false;
+    if (!site.previewUrl) {
+      snapshot();
+      lastSync = syncedAt();
+      return;
     }
+    siteLoading = true;
+    onSiteLink = await siteLink(site, draft, cms.api);
+    lastSync = syncedAt();
+    siteLoading = false;
+    if (!onSiteLink) toast.error("No se pudo pedir el enlace de vista previa. Vuelve a intentarlo.");
+    setTimeout(() => (siteWaited = true), 4000);
+  }
+
+  function toggleSite() {
+    if (onSite) onSite = false;
+    else openSite();
+  }
+
+  // After each autosave or save the site reads the article again. A link that cannot show the
+  // unsaved work (an older kon-blog) only changes when the post is saved.
+  $effect(() => {
+    const at = syncedAt();
+    if (!onSite || !at || at === lastSync) return;
+    lastSync = at;
+    untrack(() => {
+      if (!site.previewUrl) snapshot();
+      else if (onSiteLink?.unsaved || draft.savedAt === at) siteFrame?.reload();
+    });
+  });
+
+  function selectOnSite(message: SiteMessage) {
+    const target = targetOf(message, (id) => draft.indexOfBlock(id));
+    if (target.kind === "field") {
+      if (target.field === "title") {
+        const el = document.getElementById("title");
+        el?.scrollIntoView({ block: "center" });
+        el?.focus();
+      } else if (target.field === "cover") toast.info("La portada todavía no se cambia desde KTG Web CMS.");
+      return;
+    }
+    if (target.kind === "unknown") {
+      toast.info("Ese bloque cambió después de la última copia. La página se pone al día en unos segundos: vuelve a pincharlo.");
+      return;
+    }
+    if (raw !== null) {
+      toast.info("Vuelve al editor visual para ir a un bloque.");
+      return;
+    }
+    const cardId = editor?.reveal(target.index);
+    if (cardId === undefined) toast.info("Ese bloque ya no está en el texto.");
+    else if (cardId) openCard(cardId);
   }
 
   // ── Raw HTML ─────────────────────────────────────────────────────────────
@@ -257,6 +352,9 @@
     } else if (mod && e.shiftKey && e.key.toLowerCase() === "p") {
       e.preventDefault();
       previewing = true;
+    } else if (mod && e.shiftKey && e.key.toLowerCase() === "e") {
+      e.preventDefault();
+      toggleSite();
     } else if (mod && e.key === ".") {
       e.preventDefault();
       focusMode = !focusMode;
@@ -286,6 +384,7 @@
   const SHORTCUTS = [
     { keys: ["Mod", "S"], label: "Guardar una versión" },
     { keys: ["Mod", "Shift", "P"], label: "Vista previa" },
+    { keys: ["Mod", "Shift", "E"], label: "Editar en la web" },
     { keys: ["Mod", "K"], label: "Enlace (con texto elegido)" },
     { keys: ["Mod", "B"], label: "Negrita" },
     { keys: ["Mod", "I"], label: "Cursiva" },
@@ -333,8 +432,15 @@
       <Button href={back} variant="ghost" size="sm" ariaLabel="Volver a los artículos">← Artículos</Button>
       <span class="state c-muted" role="status" aria-live="polite">{saveText}</span>
       <span class="spacer"></span>
+      <span class="c-sr" aria-live="polite">{othersLabel}</span>
+      {#if others.length}
+        <span class="presence" title={othersLabel}>
+          <AvatarGroup avatars={others.map((f) => ({ name: f.name, src: f.src }))} max={3} size="sm" tooltip ariaLabel={othersLabel} />
+        </span>
+      {/if}
       <Badge variant={STATUS[post.status].variant} dot>{STATUS[post.status].label}</Badge>
       <Button variant="ghost" size="sm" onclick={() => (previewing = true)} title="Vista previa (Ctrl+Mayús+P)">Vista previa</Button>
+      <Button variant={onSite ? "secondary" : "ghost"} size="sm" aria-pressed={onSite} onclick={toggleSite} title="Editar en la web: pincha un bloque de la página para ir a él (Ctrl+Mayús+E)">En la web</Button>
       <Button variant="secondary" size="sm" disabled={draft.readOnly || draft.state === "saving"} onclick={save} title="Guardar (Ctrl+S)">Guardar</Button>
       {#if post.status === "published"}
         <Button size="sm" disabled={draft.readOnly} loading={draft.state === "saving"} onclick={save}>Actualizar</Button>
@@ -356,7 +462,7 @@
       </DropdownMenu>
     </header>
 
-    <div class="body">
+    <div class="body" class:with-site={onSite}>
       <main class="canvas" id="main" {onpaste} {ondrop} ondragover={(e) => e.preventDefault()}>
         <div class="column">
           {#if draft.readOnly}
@@ -440,7 +546,54 @@
         </div>
       </main>
 
-      {#if panelOpen && !focusMode}
+      {#if onSite}
+        <section class="site" aria-label="El artículo en {site.name}">
+          <div class="site-head">
+            <Tabs
+              variant="pills"
+              panels={false}
+              bind:value={siteSize}
+              ariaLabel="Ancho de la página"
+              items={[
+                { id: "desktop", label: "Escritorio" },
+                { id: "tablet", label: "Tableta" },
+                { id: "mobile", label: "Móvil" },
+              ]}
+            />
+            <Button size="icon" variant="ghost" ariaLabel="Cerrar la web" onclick={() => (onSite = false)}>×</Button>
+          </div>
+          <p class="site-help c-muted" role="status">
+            {#if !site.previewUrl}
+              {site.name} no tiene página de vista previa: es una aproximación sin su diseño. Pincha un bloque para ir a él.
+            {:else if siteConnected}
+              Pincha un bloque de la página para ir a él en el texto.{onSiteLink?.unsaved ? " Se pone al día con cada copia automática." : ""}
+            {:else if siteWaited && onSiteLink}
+              {site.name} todavía no marca sus bloques: la ves, pero no se puede pinchar.
+            {/if}
+          </p>
+          {#if onSiteLink?.note}
+            <Alert variant="warning">{onSiteLink.note}</Alert>
+          {/if}
+          <div class="site-stage">
+            {#if siteLoading}
+              <div class="wait"><Spinner label="Preparando la web" /></div>
+            {:else if site.previewUrl && onSiteLink?.url}
+              <SiteFrame
+                bind:this={siteFrame}
+                bind:connected={siteConnected}
+                title="El artículo en {site.name}"
+                url={onSiteLink.url}
+                {siteOrigin}
+                width={SITE_WIDTH[siteSize]}
+                editable
+                onselect={selectOnSite}
+              />
+            {:else if !site.previewUrl}
+              <SiteFrame bind:connected={siteConnected} title="El artículo, aproximado" srcdoc={approxSrcdoc} width={SITE_WIDTH[siteSize]} editable onselect={selectOnSite} />
+            {/if}
+          </div>
+        </section>
+      {:else if panelOpen && !focusMode}
         <aside class="side" aria-label="Panel del artículo">
           <div class="side-head">
             <Tabs
@@ -482,7 +635,7 @@
     </div>
   </div>
 
-  <Preview bind:open={previewing} {site} title={draft.title} doc={draft.doc} token={previewToken} />
+  <Preview bind:open={previewing} {site} title={draft.title} doc={draft.doc} link={() => siteLink(site, draft, cms.api)} />
 
   <Dialog bind:open={showKeys} title="Atajos de teclado" size="md">
     <ShortcutList shortcuts={SHORTCUTS} ariaLabel="Atajos del editor" />
@@ -585,6 +738,10 @@
   .spacer {
     flex: 1;
   }
+  .presence {
+    display: inline-flex;
+    margin-right: 0.25rem;
+  }
   .body {
     display: grid;
     grid-template-columns: 1fr auto;
@@ -649,6 +806,44 @@
     align-items: center;
     min-height: 2rem;
   }
+  .body.with-site {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  }
+  .site {
+    border-left: 1px solid rgb(var(--ta-border));
+    background: rgb(var(--ta-subtle));
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+  }
+  .site-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid rgb(var(--ta-border) / 0.7);
+    background: rgb(var(--ta-surface));
+  }
+  .site-help {
+    margin: 0;
+    padding: 0.5rem 0.75rem 0;
+    font-size: 0.8125rem;
+  }
+  .site > :global(.ta-alert) {
+    margin: 0.5rem 0.75rem 0;
+  }
+  .site-stage {
+    flex: 1;
+    min-height: 0;
+    padding: 0.75rem;
+  }
+  .wait {
+    display: grid;
+    place-items: center;
+    height: 100%;
+  }
   .side {
     width: 22rem;
     border-left: 1px solid rgb(var(--ta-border));
@@ -706,8 +901,16 @@
     border-left-color: rgb(var(--ta-warning));
   }
   @media (max-width: 1099px) {
-    .body {
+    .body,
+    .body.with-site {
       grid-template-columns: 1fr;
+    }
+    .body.with-site {
+      grid-template-rows: minmax(0, 1fr) minmax(0, 55dvh);
+    }
+    .site {
+      border-left: 0;
+      border-top: 1px solid rgb(var(--ta-border));
     }
     .side {
       position: fixed;

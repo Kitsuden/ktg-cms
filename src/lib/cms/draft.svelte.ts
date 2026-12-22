@@ -17,7 +17,7 @@ import type { EditorDoc } from "tallao/editor";
 import type { CmsApi } from "#lib/api/client.ts";
 import { ApiError, type Access, type Autosave, type EmailMode, type Layout, type LockState, type Post, type PostInput } from "#lib/api/types.ts";
 
-import { openBlocks, saveBlocks, type Stretch } from "./blocks.ts";
+import { openBlocks, saveBlocks, type Anchors, type Stretch } from "./blocks.ts";
 import { TEMPLATE_BY_ID } from "./templates.ts";
 
 export type SaveState = "idle" | "dirty" | "saving" | "saved" | "error";
@@ -59,9 +59,13 @@ export class Draft {
   conflict = $state(false);
   lock = $state<LockState | null>(null);
   lockedBy = $state<string | null>(null);
+  /** Who holds the lock when it is someone else: presence names them by it. */
+  lockHolder = $state<{ id: string; name: string } | null>(null);
   warned = $state<Set<string>>(new Set());
 
   #stretches: Stretch[] = [];
+  /** Where the blocks last sent to the server (saved or autosaved) start in the editor. */
+  #anchors: Anchors = {};
   #autosaveTimer: ReturnType<typeof setTimeout> | null = null;
   #lockTimer: ReturnType<typeof setInterval> | null = null;
   #ready = false;
@@ -119,6 +123,7 @@ export class Draft {
     const opened = await openBlocks(post.blocks, post.content);
     this.doc = opened.doc;
     this.#stretches = opened.stretches;
+    this.#anchors = opened.anchors;
     this.legacy = opened.legacy;
     this.version++;
     this.state = "idle";
@@ -133,8 +138,9 @@ export class Draft {
   }
 
   #body(): PostInput {
-    const { blocks, stretches } = saveBlocks(this.doc, this.#stretches);
+    const { blocks, stretches, anchors } = saveBlocks(this.doc, this.#stretches);
     this.#pending = stretches;
+    this.#anchors = anchors;
     return {
       title: this.title.trim() || "Sin título",
       excerpt: this.excerpt,
@@ -160,8 +166,27 @@ export class Draft {
   }
   #pending: Stretch[] = [];
 
-  async autosave() {
-    if (this.state !== "dirty" || this.readOnly) return;
+  /**
+   * The index in `doc.content` where the block with this id starts, as the server last got it
+   * (the preview draws those blocks). Undefined for an id this copy never sent.
+   */
+  indexOfBlock(id: string): number | undefined {
+    return Object.hasOwn(this.#anchors, id) ? this.#anchors[id] : undefined;
+  }
+
+  /**
+   * Sends what is not saved yet to the server's autosave now, for a preview that shows it. Never
+   * saves the post: on a published post a save is what readers see. True when the server has it.
+   */
+  async flush(): Promise<boolean> {
+    if (this.#autosaveTimer) clearTimeout(this.#autosaveTimer);
+    if (this.state !== "dirty") return true;
+    return this.autosave();
+  }
+
+  /** True when the server has the autosave (or there was nothing to send). */
+  async autosave(): Promise<boolean> {
+    if (this.state !== "dirty" || this.readOnly) return this.state !== "dirty";
     try {
       const b = this.#body();
       await this.api.saveAutosave(this.id, {
@@ -174,8 +199,10 @@ export class Draft {
         ...(this.post?.updatedAt ? { baseUpdatedAt: new Date(this.post.updatedAt).toISOString() } : {}),
       });
       this.autosavedAt = Date.now();
+      return true;
     } catch {
       // The next change tries again; Save still works.
+      return false;
     }
   }
 
@@ -207,6 +234,7 @@ export class Draft {
       if (e instanceof ApiError && e.conflict) this.conflict = true;
       else if (e instanceof ApiError && e.locked) {
         this.lockedBy = e.locked.name ?? "Otra persona";
+        this.lockHolder = e.locked.id && e.locked.name ? { id: e.locked.id, name: e.locked.name } : null;
         this.saveError = `${this.lockedBy} ha tomado el relevo de este artículo. Copia lo que te haga falta: ya no puedes guardar.`;
       } else this.saveError = e instanceof Error ? e.message : "No se pudo guardar.";
       return false;
@@ -292,6 +320,7 @@ export class Draft {
     try {
       this.lock = await this.api.acquireLock(this.id, takeOver);
       this.lockedBy = null;
+      this.lockHolder = null;
       if (!this.#lockTimer) {
         this.#lockTimer = setInterval(() => {
           untrack(() => {
@@ -300,7 +329,10 @@ export class Draft {
         }, LOCK_RENEW_MS);
       }
     } catch (e) {
-      if (e instanceof ApiError && e.locked) this.lockedBy = e.locked.name ?? "Otra persona";
+      if (e instanceof ApiError && e.locked) {
+        this.lockedBy = e.locked.name ?? "Otra persona";
+        this.lockHolder = e.locked.id && e.locked.name ? { id: e.locked.id, name: e.locked.name } : null;
+      }
       // Any other failure: the article stays editable; kon-blog still guards each save.
     }
   }

@@ -23,9 +23,17 @@ export interface Stretch {
   html: string;
 }
 
+/**
+ * Where each saved block starts in the editor: its id → the index of the top-level node in
+ * `doc.content` (a card is its own node; a text block points at the start of its stretch). The
+ * site's preview names the block a person clicked by its id; this turns it into a place to show.
+ */
+export type Anchors = Record<string, number>;
+
 export interface Opened {
   doc: EditorDoc;
   stretches: Stretch[];
+  anchors: Anchors;
   /** The post kept its body in the old `content` HTML; it is now the first stretch. */
   legacy: boolean;
 }
@@ -48,7 +56,8 @@ export const byOrder = (blocks: ContentBlock[]) => [...blocks].sort((a, b) => (a
 export async function openBlocks(blocks: ContentBlock[] | null | undefined, legacyContent?: unknown): Promise<Opened> {
   const content: EditorNode[] = [];
   const stretches: Stretch[] = [];
-  let run: { blocks: ContentBlock[]; nodes: EditorNode[] } | null = null;
+  const anchors: Anchors = {};
+  let run: { blocks: ContentBlock[]; nodes: EditorNode[]; start: number } | null = null;
   const close = () => {
     if (run) stretches.push({ blocks: run.blocks, html: htmlOf(run.nodes) });
     run = null;
@@ -66,18 +75,20 @@ export async function openBlocks(blocks: ContentBlock[] | null | undefined, lega
   for (const b of list) {
     if (b.type === "richtext") {
       const nodes = (await parseHTML(richtextHTML(b))).content;
-      if (!run) run = { blocks: [], nodes: [] };
+      if (!run) run = { blocks: [], nodes: [], start: content.length };
+      if (b.id) anchors[b.id] = run.start;
       run.blocks.push(b);
       run.nodes.push(...nodes);
       content.push(...nodes);
     } else {
       close();
+      if (b.id) anchors[b.id] = content.length;
       content.push({ type: "card", attrs: { kind: b.type, data: b.data ?? {}, id: b.id } });
     }
   }
   close();
   if (content.length === 0) content.push({ type: "paragraph" });
-  return { doc: { type: "doc", content }, stretches, legacy };
+  return { doc: { type: "doc", content }, stretches, anchors, legacy };
 }
 
 let counter = 0;
@@ -93,26 +104,51 @@ function blank(nodes: EditorNode[]): boolean {
   return nodes.every((n) => n.type === "paragraph" && (n.content ?? []).every((c) => c.type === "text" && !(c.text ?? "").trim()));
 }
 
+/** Where each run of `splitBlocks(doc)` starts in `doc.content`, by the same rule it cuts with. */
+export function runStarts(doc: EditorDoc): number[] {
+  const starts: number[] = [];
+  let inText = false;
+  (doc.content ?? []).forEach((node, i) => {
+    if (node.type === "card" && node.attrs?.kind !== HTML_KIND) {
+      starts.push(i);
+      inText = false;
+    } else if (!inText) {
+      starts.push(i);
+      inText = true;
+    }
+  });
+  return starts;
+}
+
 /**
  * The document as blocks, and the stretches to compare the next save with (so a stretch saved
  * once as HTML is not rewritten again when it does not change).
  */
-export function saveBlocks(doc: EditorDoc, stretches: Stretch[]): { blocks: ContentBlock[]; stretches: Stretch[] } {
+export function saveBlocks(doc: EditorDoc, stretches: Stretch[]): { blocks: ContentBlock[]; stretches: Stretch[]; anchors: Anchors } {
   const out: ContentBlock[] = [];
   const next: Stretch[] = [];
+  const anchors: Anchors = {};
+  const starts = runStarts(doc);
   let t = 0;
+  let r = -1;
   for (const run of splitBlocks(doc)) {
+    const start = starts[++r] ?? 0;
     if (run.type === "card") {
       if (run.kind === HINT_KIND) continue;
       const data = withFallback(run.kind, (run.data ?? {}) as Record<string, unknown>);
-      out.push({ id: run.id ?? newBlockId(), type: run.kind, data, order: 0 });
+      const id = run.id ?? newBlockId();
+      anchors[id] = start;
+      out.push({ id, type: run.kind, data, order: 0 });
       continue;
     }
     const before = stretches[t++];
     const html = htmlOf(run.content);
     if (before && before.html === html && before.blocks.length) {
       // Untouched: the same blocks, in the same format.
-      for (const b of before.blocks) out.push({ ...b });
+      for (const b of before.blocks) {
+        if (b.id) anchors[b.id] = start;
+        out.push({ ...b });
+      }
       next.push(before);
       continue;
     }
@@ -121,13 +157,14 @@ export function saveBlocks(doc: EditorDoc, stretches: Stretch[]): { blocks: Cont
       continue;
     }
     const block: ContentBlock = { id: before?.blocks[0]?.id ?? newBlockId(), type: "richtext", data: { format: "html", content: html }, order: 0 };
+    anchors[block.id] = start;
     out.push(block);
     next.push({ blocks: [block], html });
   }
   const blocks = out.map((b, order) => ({ ...b, order }));
   // The stretches hold the same objects' final order.
   for (const st of next) st.blocks = st.blocks.map((b) => blocks.find((x) => x.id === b.id) ?? b);
-  return { blocks, stretches: next };
+  return { blocks, stretches: next, anchors };
 }
 
 /** The words of a text, for the word count: a version (2.1) or a figure (1,5) is one word. */

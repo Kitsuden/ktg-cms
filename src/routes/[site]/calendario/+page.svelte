@@ -1,11 +1,13 @@
 <!--
   Calendario (design 6.3, 9.4): the month with what comes out each day (published and scheduled by
-  their date, drafts by their planned date), from kon-blog's calendar for this site.
+  their date, drafts by their planned date), from kon-blog's calendar for this site. The site's
+  patch-day releases (the core's /api/releases) sit on their day too: scheduled ones by their time,
+  published ones by when they went out. A core without releases leaves the calendar as it was.
 -->
 <script lang="ts">
   import { Badge, Button, MonthView, PageHeader, Skeleton } from "tallao";
 
-  import type { CalendarEntry } from "#lib/api/types.ts";
+  import type { CalendarEntry, Release } from "#lib/api/types.ts";
   import { useCms } from "#lib/cms/app.svelte.ts";
   import { STATUS } from "#lib/cms/format.ts";
 
@@ -18,6 +20,7 @@
   const today = new Date();
   let month = $state(`${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-01`);
   let entries = $state<CalendarEntry[] | null>(null);
+  let releases = $state<Release[]>([]);
   let error = $state("");
 
   async function load() {
@@ -27,6 +30,11 @@
     // The grid shows a few days of the months around: ask a week either side (93 days at most).
     const from = new Date(y, m - 1, 1 - 7);
     const to = new Date(y, m, 1 + 7);
+    // Releases are a side dish: when they can't be read (an older core, no permission), no error.
+    cms.api.releases({ site: site.id }).then(
+      (list) => (releases = list),
+      () => (releases = []),
+    );
     try {
       entries = await cms.api.calendar(cms.query(site), from, to);
     } catch (e) {
@@ -49,7 +57,19 @@
     }
     return map;
   });
-  const count = $derived(entries?.length ?? 0);
+  /** The day a release is on: when it goes out, or when it went out. */
+  const releaseDay = (r: Release) => (r.status === "scheduled" ? r.scheduledAt : r.status === "published" ? r.publishedAt : null);
+  const releasesByDay = $derived.by(() => {
+    const map = new Map<string, Release[]>();
+    for (const r of releases) {
+      const at = releaseDay(r);
+      if (!at) continue;
+      const k = key(new Date(at));
+      map.set(k, [...(map.get(k) ?? []), r]);
+    }
+    return map;
+  });
+  const count = $derived((entries?.length ?? 0) + releasesByDay.size);
 </script>
 
 <svelte:head><title>Calendario · {site.name} · KTG Web CMS</title></svelte:head>
@@ -69,6 +89,15 @@
     {/if}
     <MonthView month={month} locale="es" previousLabel="Mes anterior" nextLabel="Mes siguiente" onmonthchange={(m) => (month = m)}>
       {#snippet day(d)}
+        {#each releasesByDay.get(d.date) ?? [] as r (r.id)}
+          <a
+            class="entry release {r.status}"
+            href={cms.href(`/${site.id}/lanzamientos/${r.id}`)}
+            title={`Día de parche (${r.status === "scheduled" ? "programado" : "publicado"}): ${r.name}`}
+          >
+            <span class="c-sr">Día de parche, {r.status === "scheduled" ? "programado" : "publicado"}:</span>{r.name}
+          </a>
+        {/each}
         {#each byDay.get(d.date) ?? [] as e (e.id)}
           <a class="entry {e.status}" href={cms.href(`/${site.id}/articulos/${e.id}`)} title={`${STATUS[e.status].label}: ${e.title}`}>
             <span class="c-sr">{STATUS[e.status].label}:</span>{e.title}
@@ -80,6 +109,7 @@
       <Badge size="sm" variant="success" dot>Publicado</Badge>
       <Badge size="sm" variant="info" dot>Programado</Badge>
       <Badge size="sm" variant="secondary" dot>Borrador con fecha prevista</Badge>
+      {#if releasesByDay.size > 0}<Badge size="sm" variant="accent-2" dot>Día de parche</Badge>{/if}
     </div>
   {/if}
 </div>
@@ -105,6 +135,11 @@
   }
   .entry.scheduled {
     border-left-color: rgb(var(--ta-info));
+  }
+  .entry.release {
+    font-weight: 600;
+    border-left-color: rgb(var(--ta-accent-2));
+    background: rgb(var(--ta-accent-2) / 0.12);
   }
   .entry:hover {
     background: rgb(var(--ta-accent) / 0.12);

@@ -14,7 +14,7 @@
     "dev": "vite dev --port 4430 --strictPort",
     "build": "vite build",
     "preview": "vite preview --port 4430 --strictPort",
-    "start": "node build",
+    "start": "node server.js",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run"
   },

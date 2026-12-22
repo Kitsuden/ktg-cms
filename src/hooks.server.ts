@@ -8,6 +8,8 @@
  * - `/api/tierlist/templates` and `/api/maps/maps` (GET): the card pickers;
  * - `/api/members/tiers` and `/api/newsletter/newsletters` (GET): who can read a post, and where
  *   it is emailed;
+ * - `/api/releases`, `/api/releases/kinds`, `/api/releases/:id[/items[/:itemId]|/publish|/revert]`:
+ *   the core's content releases, for «Día de parche»;
  * - the core's account routes in AUTH_ROUTES, and its first run in SYSTEM_ROUTES.
  *
  * Nothing else goes through. It forwards the person's own cookie and holds no credential, so
@@ -53,6 +55,14 @@ const MOUNTS: { prefix: string; upstream: string; rest: RegExp | null; methods: 
   { prefix: "/api/newsletter/newsletters", upstream: "/api/newsletter/newsletters", rest: null, methods: new Set(["GET"]) },
   { prefix: "/api/tierlist/templates", upstream: "/api/tierlist/templates", rest: null, methods: new Set(["GET"]) },
   { prefix: "/api/maps/maps", upstream: "/api/maps/maps", rest: null, methods: new Set(["GET"]) },
+  // «Día de parche»: the core's content releases (docs/releases.md), the list, one, its changes,
+  // and publishing or reverting it.
+  {
+    prefix: "/api/releases",
+    upstream: "/api/releases",
+    rest: /^(\/kinds|\/[0-9a-f-]{36}(\/items(\/[0-9a-f-]{36})?|\/publish|\/revert)?)?$/,
+    methods: new Set(["GET", "POST", "PATCH", "DELETE"]),
+  },
 ];
 
 const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);

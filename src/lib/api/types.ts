@@ -204,6 +204,11 @@ export interface PreviewLink {
   token: string;
   path: string;
   expiresAt: string;
+  /**
+   * The link also shows the unsaved work (the server autosave) of whoever made it (kon-blog 2.5.0).
+   * False on an older kon-blog: the preview shows only what was saved.
+   */
+  unsaved: boolean;
 }
 
 export interface SeoCheck {
@@ -263,6 +268,87 @@ export interface Session {
   user: { id: string; name: string; email: string; role?: string | null; image?: string | null };
 }
 
+// ─── Content releases (the core's /api/releases, docs/releases.md) ─────────────
+
+export type ReleaseStatus = "draft" | "scheduled" | "publishing" | "published" | "failed" | "reverting" | "reverted";
+
+/** A release: changes of several kons that publish together, or not at all. */
+export interface Release {
+  id: string;
+  name: string;
+  description: string | null;
+  /** The site's key (this app's site id). */
+  site: string | null;
+  game: string | null;
+  patch: string | null;
+  status: ReleaseStatus;
+  scheduledAt: string | null;
+  publishedAt: string | null;
+  revertedAt: string | null;
+  /** Why the last publish or revert failed. */
+  error: string | null;
+  failedItemId: string | null;
+  createdBy: string | null;
+  publishedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** One change in a release: `kind` is `<kon>:<kind>` (`blog:post`, `games:patch`, `blocks:page`). */
+export interface ReleaseItem {
+  id: string;
+  kind: string;
+  ref: string;
+  action: string;
+  payload: Record<string, unknown>;
+  /** What the kon calls it (`describe`), when it still exists. */
+  title: string | null;
+  position: number;
+  appliedAt: string | null;
+}
+
+export interface ReleaseWithItems extends Release {
+  items: ReleaseItem[];
+}
+
+/** What a release can carry here (`GET /api/releases/kinds`). */
+export interface ReleaseKind {
+  kind: string;
+  label: string;
+  actions: string[];
+}
+
+export interface ReleaseFields {
+  name?: string;
+  description?: string | null;
+  site?: string | null;
+  game?: string | null;
+  patch?: string | null;
+  /** ISO time; `null` takes it off the schedule. */
+  scheduledAt?: string | null;
+}
+
+// ─── AI translation (kon-blog 2.5.0) ──────────────────────────────────────────
+
+/** `GET /api/blog/ai/settings`, reduced to what the editor needs. */
+export interface AiStatus {
+  /** An agent engine and a chosen translator: translation can run. */
+  ready: boolean;
+  /** The installation has an agent engine at all. */
+  engine: boolean;
+  callsLeftToday: number;
+}
+
+/**
+ * `POST /api/blog/:id/ai-translations`: either a new DRAFT post in that language (`post`), or,
+ * when that language already has a version made from this post, the caller's autosave of it.
+ */
+export interface AiTranslation {
+  kind: "draft" | "autosave";
+  /** The post to open: the new draft, or the version whose autosave was written. */
+  postId: string;
+}
+
 /** An answer that was not 2xx, with what the API said. */
 export class ApiError extends Error {
   constructor(
@@ -273,9 +359,11 @@ export class ApiError extends Error {
     super(message);
   }
   /** 409 from a lock held by someone else (kon-blog `lockedAnswer`). */
-  get locked(): { name: string | null; expiresAt: string } | null {
-    const lock = this.body.lock as { name?: string | null; expiresAt?: string } | undefined;
-    return this.status === 409 && lock?.expiresAt ? { name: lock.name ?? null, expiresAt: lock.expiresAt } : null;
+  get locked(): { id: string | null; name: string | null; expiresAt: string } | null {
+    const lock = this.body.lock as { heldBy?: string; name?: string | null; expiresAt?: string } | undefined;
+    return this.status === 409 && lock?.expiresAt
+      ? { id: typeof lock.heldBy === "string" ? lock.heldBy : null, name: lock.name ?? null, expiresAt: lock.expiresAt }
+      : null;
   }
   /** 409 from expectedUpdatedAt: someone saved after this copy was opened. */
   get conflict(): boolean {

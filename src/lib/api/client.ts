@@ -4,6 +4,8 @@
  * kon-blog 2.3.0 or the core; the comment on each method names it.
  */
 import type {
+  AiStatus,
+  AiTranslation,
   Autosave,
   AutosaveSnapshot,
   CalendarEntry,
@@ -20,6 +22,12 @@ import type {
   PostRow,
   PostSummary,
   PreviewLink,
+  Release,
+  ReleaseFields,
+  ReleaseItem,
+  ReleaseKind,
+  ReleaseStatus,
+  ReleaseWithItems,
   Tier,
   Revision,
   RevisionSummary,
@@ -28,6 +36,7 @@ import type {
   TranslationList,
 } from "./types.ts";
 import { ApiError } from "./types.ts";
+import { realtimeUrl, watchPresenceSocket, type PresenceListener } from "./presence.ts";
 
 export interface ListQuery {
   site: Record<string, string>;
@@ -61,7 +70,11 @@ export interface CmsApi {
   listRevisions(id: string): Promise<RevisionSummary[]>;
   getRevision(id: string, revisionId: string): Promise<Revision>;
   restoreRevision(id: string, revisionId: string): Promise<Post>;
-  createPreviewLink(id: string): Promise<PreviewLink>;
+  /**
+   * A preview link. `unsaved`: ask that it also show this person's unsaved work (kon-blog 2.5.0); an
+   * older kon-blog rejects the field, and the link it then makes says `unsaved: false`.
+   */
+  createPreviewLink(id: string, options?: { unsaved?: boolean }): Promise<PreviewLink>;
   translations(id: string, locales: string[]): Promise<TranslationList>;
   createTranslation(id: string, locale: string): Promise<Post>;
   markTranslationCurrent(id: string): Promise<void>;
@@ -74,6 +87,11 @@ export interface CmsApi {
   addNote(id: string, body: string): Promise<Note>;
   resolveNote(id: string, noteId: string, resolved: boolean): Promise<void>;
   deleteNote(id: string, noteId: string): Promise<void>;
+  /**
+   * Who else has the post open (the core's presence room `kon:blog:lock:<id>`, presence.ts), until
+   * the returned function is called.
+   */
+  watchPresence(id: string, listener: PresenceListener): () => void;
   requestReview(id: string): Promise<void>;
   approveReview(id: string): Promise<void>;
   requestChanges(id: string, note?: string): Promise<void>;
@@ -91,6 +109,22 @@ export interface CmsApi {
   emailTest(id: string): Promise<void>;
   tierLists(game?: string): Promise<PickItem[]>;
   maps(game?: string): Promise<PickItem[]>;
+  // AI translation (kon-blog 2.5.0)
+  /** Whether AI translation can run here; `null` when this kon-blog has none or it is not for this account. */
+  aiStatus(): Promise<AiStatus | null>;
+  translateWithAi(id: string, locale: string): Promise<AiTranslation>;
+  // Content releases (the core's /api/releases): «Día de parche»
+  releaseKinds(): Promise<ReleaseKind[]>;
+  releases(q: { site?: string; status?: ReleaseStatus; game?: string }): Promise<Release[]>;
+  release(id: string): Promise<ReleaseWithItems>;
+  createRelease(fields: ReleaseFields & { name: string }): Promise<Release>;
+  updateRelease(id: string, fields: ReleaseFields): Promise<Release>;
+  deleteRelease(id: string): Promise<void>;
+  addReleaseItem(id: string, item: { kind: string; ref: string; action: string; payload?: Record<string, unknown> }): Promise<ReleaseItem>;
+  removeReleaseItem(id: string, itemId: string): Promise<void>;
+  /** Publishes now. A failure is an ApiError 409 whose body carries the failed `release`. */
+  publishRelease(id: string): Promise<Release>;
+  revertRelease(id: string): Promise<Release>;
 }
 
 type Fetch = typeof fetch;
@@ -190,7 +224,19 @@ export function httpApi(base: string, fetcher: Fetch, onExpired: () => void): Cm
     getRevision: (id, rev) => call("GET", blog(`/${id$(id)}/revisions/${id$(rev)}`)),
     restoreRevision: (id, rev) => call("POST", blog(`/${id$(id)}/revisions/${id$(rev)}/restore`), {}),
     // POST /api/blog/:id/preview-link
-    createPreviewLink: (id) => call("POST", blog(`/${id$(id)}/preview-link`), {}),
+    createPreviewLink: async (id, options) => {
+      if (options?.unsaved) {
+        try {
+          const link = await call<PreviewLink>("POST", blog(`/${id$(id)}/preview-link`), { unsaved: true });
+          return { ...link, unsaved: link.unsaved === true };
+        } catch (e) {
+          // 400 or 422: a kon-blog before 2.5.0 does not know the field (its schema is strict).
+          if (!(e instanceof ApiError && (e.status === 400 || e.status === 422))) throw e;
+        }
+      }
+      const link = await call<PreviewLink>("POST", blog(`/${id$(id)}/preview-link`), {});
+      return { ...link, unsaved: false };
+    },
     // /api/blog/:id/translations
     translations: (id, locales) => call("GET", blog(`/${id$(id)}/translations`), undefined, { locales: locales.join(",") }),
     createTranslation: (id, locale) => call("POST", blog(`/${id$(id)}/translations`), { locale }),
@@ -214,6 +260,11 @@ export function httpApi(base: string, fetcher: Fetch, onExpired: () => void): Cm
     },
     deleteNote: async (id, noteId) => {
       await call("DELETE", blog(`/${id$(id)}/notes/${id$(noteId)}`));
+    },
+    // The core's WebSocket, through this app's server (server/realtime-proxy.js).
+    watchPresence: (id, listener) => {
+      if (typeof WebSocket === "undefined") return () => {};
+      return watchPresenceSocket(realtimeUrl(base, location), id, listener);
     },
     // /api/blog/:id/review/*
     requestReview: async (id) => {
@@ -270,5 +321,45 @@ export function httpApi(base: string, fetcher: Fetch, onExpired: () => void): Cm
         .filter((t) => t.slug)
         .map((t) => ({ id: t.id, slug: t.slug as string, name: t.title, game: t.game })),
     maps: async (game) => (await call<{ data: PickItem[] }>("GET", "/api/maps/maps", undefined, { game })).data,
+
+    // GET /api/blog/ai/settings (kon-blog 2.5.0). An older kon-blog answers 404 (the path falls on
+    // get-post); an account the policy leaves out, 403: no AI here, not an error.
+    aiStatus: async () => {
+      try {
+        const r = await call<{ ready: boolean; engine: boolean; callsLeftToday: number }>("GET", blog("/ai/settings"));
+        return { ready: r.ready === true, engine: r.engine === true, callsLeftToday: Number(r.callsLeftToday) || 0 };
+      } catch (e) {
+        if (e instanceof ApiError && (e.status === 403 || e.status === 404)) return null;
+        throw e;
+      }
+    },
+    // POST /api/blog/:id/ai-translations — translate-post-with-ai (waits for the model)
+    translateWithAi: async (id, locale) => {
+      const r = await call<{ translation: { kind: "draft" | "autosave"; targetPostId: string | null }; post: { id?: string } | null; autosave: { postId: string } | null }>(
+        "POST",
+        blog(`/${id$(id)}/ai-translations`),
+        { locale },
+      );
+      const postId = r.translation.kind === "draft" ? (r.post?.id ?? r.translation.targetPostId) : (r.autosave?.postId ?? r.translation.targetPostId);
+      if (!postId) throw new ApiError(502, "Kitsuden tradujo el artículo pero no dijo dónde quedó.");
+      return { kind: r.translation.kind, postId };
+    },
+
+    // /api/releases (core): list-release-kinds, list-releases, get/create/update/delete-release,
+    // add/remove-release-item, publish-release, revert-release
+    releaseKinds: async () => (await call<{ kinds: ReleaseKind[] }>("GET", "/api/releases/kinds")).kinds,
+    releases: async (q) => (await call<{ releases: Release[] }>("GET", "/api/releases", undefined, { ...q, limit: 200 })).releases,
+    release: (id) => call("GET", `/api/releases/${id$(id)}`),
+    createRelease: (fields) => call("POST", "/api/releases", fields),
+    updateRelease: (id, fields) => call("PATCH", `/api/releases/${id$(id)}`, fields),
+    deleteRelease: async (id) => {
+      await call("DELETE", `/api/releases/${id$(id)}`);
+    },
+    addReleaseItem: (id, item) => call("POST", `/api/releases/${id$(id)}/items`, item),
+    removeReleaseItem: async (id, itemId) => {
+      await call("DELETE", `/api/releases/${id$(id)}/items/${id$(itemId)}`);
+    },
+    publishRelease: (id) => call("POST", `/api/releases/${id$(id)}/publish`, {}),
+    revertRelease: (id) => call("POST", `/api/releases/${id$(id)}/revert`, {}),
   };
 }

@@ -12,6 +12,7 @@
   import { useCms } from "./app.svelte.ts";
   import { CARD_BY_KIND, HINT_KIND, missingFields, type CardField } from "./cards.ts";
   import MediaPicker from "./MediaPicker.svelte";
+  import { cardToOpen } from "./reveal.svelte.ts";
 
   let {
     card,
@@ -32,6 +33,10 @@
   // A new card opens with its form; a filled one shows its summary until «Editar».
   // svelte-ignore state_referenced_locally
   let editing = $state(missingFields(card.kind, card.data).length > 0);
+  // «Editar en la web»: a click on this card in the site's preview opens its form.
+  $effect(() => {
+    if (cardToOpen.n && card.id && cardToOpen.id === card.id && card.editable) editing = true;
+  });
   let picking = $state<CardField | null>(null);
 
   function set(key: string, value: unknown) {
