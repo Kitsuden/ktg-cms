@@ -7,7 +7,10 @@ import type {
   AiStatus,
   AiTranslation,
   Autosave,
+  AssistResult,
+  AssistTask,
   AutosaveSnapshot,
+  PendingVersion,
   BlockTypeSpec,
   CalendarEntry,
   Game,
@@ -78,6 +81,13 @@ export interface CmsApi {
    * older kon-blog rejects the field, and the link it then makes says `unsaved: false`.
    */
   createPreviewLink(id: string, options?: { unsaved?: boolean }): Promise<PreviewLink>;
+  /**
+   * The post's version for the patch (kon-blog 2.6.0). `undefined` when this kon-blog has none
+   * (older than 2.6.0): the screens then do not offer it.
+   */
+  getPending(id: string): Promise<PendingVersion | null | undefined>;
+  savePending(id: string, snapshot: AutosaveSnapshot): Promise<void>;
+  discardPending(id: string): Promise<void>;
   translations(id: string, locales: string[]): Promise<TranslationList>;
   createTranslation(id: string, locale: string): Promise<Post>;
   markTranslationCurrent(id: string): Promise<void>;
@@ -120,6 +130,8 @@ export interface CmsApi {
   /** Whether AI translation can run here; `null` when this kon-blog has none or it is not for this account. */
   aiStatus(): Promise<AiStatus | null>;
   translateWithAi(id: string, locale: string): Promise<AiTranslation>;
+  /** Writing help (kon-blog 2.6.0): writes nothing; the editor keeps what the person picks. */
+  assist(body: { task: AssistTask; text: string; locale: string; title?: string; postId?: string }): Promise<AssistResult>;
   // Content releases (the core's /api/releases): «Día de parche»
   releaseKinds(): Promise<ReleaseKind[]>;
   releases(q: { site?: string; status?: ReleaseStatus; game?: string }): Promise<Release[]>;
@@ -243,6 +255,22 @@ export function httpApi(base: string, fetcher: Fetch, onExpired: () => void): Cm
       }
       const link = await call<PreviewLink>("POST", blog(`/${id$(id)}/preview-link`), {});
       return { ...link, unsaved: false };
+    },
+    // /api/blog/:id/pending — get / save / discard-pending-version (kon-blog 2.6.0)
+    getPending: async (id) => {
+      try {
+        return (await call<{ pending: PendingVersion | null }>("GET", blog(`/${id$(id)}/pending`))).pending;
+      } catch (e) {
+        // 404 or 405 for the route: a kon-blog before 2.6.0.
+        if (e instanceof ApiError && (e.status === 404 || e.status === 405)) return undefined;
+        throw e;
+      }
+    },
+    savePending: async (id, snapshot) => {
+      await call("PUT", blog(`/${id$(id)}/pending`), snapshot);
+    },
+    discardPending: async (id) => {
+      await call("DELETE", blog(`/${id$(id)}/pending`));
     },
     // /api/blog/:id/translations
     translations: (id, locales) => call("GET", blog(`/${id$(id)}/translations`), undefined, { locales: locales.join(",") }),
@@ -373,6 +401,11 @@ export function httpApi(base: string, fetcher: Fetch, onExpired: () => void): Cm
       return { kind: r.translation.kind, postId };
     },
 
+    // POST /api/blog/ai/assist — assist-with-ai (kon-blog 2.6.0)
+    assist: async (body) => {
+      const r = await call<AssistResult>("POST", blog("/ai/assist"), body);
+      return { task: r.task, result: r.result ?? null, suggestions: r.suggestions ?? [], glossaryTerms: r.glossaryTerms ?? 0 };
+    },
     // /api/releases (core): list-release-kinds, list-releases, get/create/update/delete-release,
     // add/remove-release-item, publish-release, revert-release
     releaseKinds: async () => (await call<{ kinds: ReleaseKind[] }>("GET", "/api/releases/kinds")).kinds,

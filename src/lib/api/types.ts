@@ -151,6 +151,21 @@ export interface Autosave {
   stale: boolean;
 }
 
+/**
+ * A published post's next text, waiting for a release (kon-blog 2.6.0, `PUT /:id/pending`): one per
+ * post. A release applies it with the `blog:post` action `apply-pending`.
+ */
+export interface PendingVersion {
+  id: string;
+  snapshot: AutosaveSnapshot;
+  savedBy: string;
+  writer: Writer | null;
+  savedAt: string;
+  postUpdatedAt: string | null;
+  /** The post was saved after this version was. */
+  stale: boolean;
+}
+
 export interface Writer {
   id: string;
   name: string;
@@ -390,6 +405,19 @@ export interface AiTranslation {
   kind: "draft" | "autosave";
   /** The post to open: the new draft, or the version whose autosave was written. */
   postId: string;
+}
+
+/** What the AI can do with a piece of text (kon-blog 2.6.0, `POST /api/blog/ai/assist`). */
+export type AssistTask = "shorten" | "lengthen" | "proofread" | "seo-title" | "excerpt" | "meta-description";
+
+export interface AssistResult {
+  task: AssistTask;
+  /** shorten, lengthen, proofread: the new text. */
+  result: string | null;
+  /** seo-title, excerpt, meta-description: up to 3 proposals. */
+  suggestions: string[];
+  /** Terms of the game's glossary the model was given. */
+  glossaryTerms: number;
 }
 
 /** An answer that was not 2xx, with what the API said. */

@@ -9,6 +9,7 @@ import { DEMO_BLOCK_TYPES } from "./demo-block-types.ts";
 import type {
   Autosave,
   AutosaveSnapshot,
+  PendingVersion,
   CalendarEntry,
   ContentBlock,
   LockState,
@@ -47,6 +48,8 @@ interface Store {
   posts: DemoPost[];
   revisions: (Revision & { postId: string })[];
   autosaves: Record<string, Autosave>;
+  /** Absent in a copy saved before kon-blog 2.6.0: starts empty. */
+  pending?: Record<string, PendingVersion>;
   notes: Record<string, Note[]>;
   media: MediaItem[];
   session: Session | null;
@@ -357,10 +360,18 @@ export function demoApi(siteOfQuery: (q: Record<string, string>) => string): Cms
   const lock: Record<string, { by: string; name: string; until: number }> = {};
 
   db.releases ??= seedReleases();
+  db.pending ??= {};
+  const pending = db.pending;
+  /** The editorial fields of a snapshot, as kon-blog's `pendingFields` writes them on the post. */
+  const fieldsOf = (snap: AutosaveSnapshot): Partial<DemoPost> => {
+    const { baseUpdatedAt: _b, ...fields } = wire(snap);
+    if (!fields.title) delete fields.title;
+    return fields as Partial<DemoPost>;
+  };
   const releases = db.releases;
   const KINDS: ReleaseKind[] = [
     { kind: "blocks:page", label: "Page-builder page", actions: ["publish", "unpublish"] },
-    { kind: "blog:post", label: "Blog post", actions: ["publish", "unpublish"] },
+    { kind: "blog:post", label: "Blog post", actions: ["publish", "unpublish", "apply-pending"] },
     { kind: "games:patch", label: "Game patch (currentPatch)", actions: ["set-patch"] },
   ];
   const EDITABLE = new Set(["draft", "scheduled", "failed"]);
@@ -406,7 +417,19 @@ export function demoApi(siteOfQuery: (q: Record<string, string>) => string): Cms
         save();
         throw new ApiError(409, error, { error, release: releaseOut(r) });
       };
-      if (item.kind === "blog:post") {
+      if (item.kind === "blog:post" && item.action === "apply-pending") {
+        const post = db.posts.find((p) => p.id === item.ref);
+        if (!post) fail(`Post ${item.ref} no longer exists`);
+        const waiting = pending[item.ref];
+        if (!waiting) fail(`Post ${item.ref} has no pending version to apply`);
+        const { title, excerpt, metaTitle, metaDescription, blocks, layout } = post!;
+        snapshots[item.id] = { fields: wire({ title, excerpt, metaTitle, metaDescription, blocks, layout }), pending: wire(waiting) };
+        writes.push(() => {
+          Object.assign(post!, fieldsOf(waiting!.snapshot), { updatedAt: iso(Date.now()) });
+          revise(post!);
+          delete pending[item.ref];
+        });
+      } else if (item.kind === "blog:post") {
         const post = db.posts.find((p) => p.id === item.ref);
         if (!post) fail(`Post ${item.ref} no longer exists`);
         snapshots[item.id] = { status: post!.status, publishedAt: post!.publishedAt };
@@ -600,6 +623,23 @@ export function demoApi(siteOfQuery: (q: Record<string, string>) => string): Cms
     },
     async discardAutosave(id) {
       delete db.autosaves[id];
+      save();
+    },
+    async getPending(id) {
+      await wait(60);
+      const v = pending[id];
+      if (!v) return null;
+      const p = find(id);
+      return { ...wire(v), stale: !!v.postUpdatedAt && v.postUpdatedAt !== p.updatedAt };
+    },
+    async savePending(id, snapshot) {
+      await wait(80);
+      const p = find(id);
+      pending[id] = { id: uuid(), snapshot: wire(snapshot), savedBy: ME.id, writer: { id: ME.id, name: ME.name, image: null }, savedAt: iso(Date.now()), postUpdatedAt: p.updatedAt, stale: false };
+      save();
+    },
+    async discardPending(id) {
+      delete pending[id];
       save();
     },
     async listRevisions(id) {
@@ -877,6 +917,29 @@ export function demoApi(siteOfQuery: (q: Record<string, string>) => string): Cms
       return { kind: "draft", postId: made.id };
     },
 
+    /** The demo has no model: rewrites mark the text, suggestions come from the title. */
+    async assist({ task, text, title }) {
+      await wait(900);
+      if (!text.trim()) throw new ApiError(400, "Send the text to work on");
+      const base = (title || text).replace(/\s+/g, " ").trim();
+      const clip = (t: string, max: number) => (t.length <= max ? t : t.slice(0, t.lastIndexOf(" ", max) > max * 0.6 ? t.lastIndexOf(" ", max) : max).trimEnd());
+      const words = text.split(/\s+/);
+      switch (task) {
+        case "shorten":
+          return { task, result: words.slice(0, Math.max(8, Math.ceil(words.length / 2))).join(" "), suggestions: [], glossaryTerms: 0 };
+        case "lengthen":
+          return { task, result: `${text}\n\n(En la demo no hay modelo: aquí iría el mismo texto desarrollado.)`, suggestions: [], glossaryTerms: 0 };
+        case "proofread":
+          return { task, result: text.replace(/\s+([,.;:])/g, "$1").replace(/ {2,}/g, " "), suggestions: [], glossaryTerms: 0 };
+        case "seo-title":
+          return { task, result: null, suggestions: [clip(base, 60), clip(`${base}: guía`, 60), clip(`Cómo ${base.charAt(0).toLowerCase()}${base.slice(1)}`, 60)], glossaryTerms: 0 };
+        case "excerpt":
+          return { task, result: null, suggestions: [clip(text.replace(/\s+/g, " "), 300), clip(`Todo sobre ${base}.`, 300)], glossaryTerms: 0 };
+        default:
+          return { task, result: null, suggestions: [clip(`${base}. ${text.replace(/\s+/g, " ")}`, 160), clip(`Lee ${base} y prepárate para el parche.`, 160)], glossaryTerms: 0 };
+      }
+    },
+
     async releaseKinds() {
       await wait(60);
       return wire(KINDS);
@@ -952,6 +1015,7 @@ export function demoApi(siteOfQuery: (q: Record<string, string>) => string): Cms
       const payload = input.payload ?? {};
       const title = describeItem(input.kind, input.ref, payload);
       if (!title) throw new ApiError(404, `${input.kind} "${input.ref}" not found`);
+      if (input.action === "apply-pending" && !pending[input.ref]) throw new ApiError(409, `Post ${input.ref} has no pending version to apply`);
       if (r.items.some((i) => i.kind === input.kind && i.ref === input.ref)) throw new ApiError(409, `${input.kind} "${input.ref}" is already in this release`);
       const item: ReleaseItem = { id: uuid(), kind: input.kind, ref: input.ref, action: input.action, payload, title, position: r.items.length, appliedAt: null };
       r.items.push(item);
@@ -981,7 +1045,11 @@ export function demoApi(siteOfQuery: (q: Record<string, string>) => string): Cms
       for (const item of [...r.items].sort((a, b) => b.position - a.position)) {
         const before = r.snapshots[item.id] as Record<string, unknown> | undefined;
         if (!before) continue;
-        if (item.kind === "blog:post") {
+        if (item.kind === "blog:post" && item.action === "apply-pending") {
+          const post = db.posts.find((p) => p.id === item.ref);
+          if (post) Object.assign(post, before.fields as Partial<DemoPost>, { updatedAt: iso(Date.now()) });
+          pending[item.ref] ??= before.pending as PendingVersion;
+        } else if (item.kind === "blog:post") {
           const post = db.posts.find((p) => p.id === item.ref);
           if (post) Object.assign(post, { status: before.status, publishedAt: before.publishedAt, updatedAt: iso(Date.now()) });
         } else if (item.kind === "games:patch") {

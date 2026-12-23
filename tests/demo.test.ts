@@ -51,3 +51,44 @@ describe("demo saves", () => {
     expect((await api.getPost(ID)).title).toBeTruthy();
   });
 });
+
+describe("demo: the version for the patch and the AI's help (kon-blog 2.6.0)", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("keeps the next text apart; a release applies it and its revert brings both back", async () => {
+    const api = demoApi(() => "valhalla");
+    const before = await api.getPost(ID);
+    expect(await api.getPending(ID)).toBeNull();
+    await api.savePending(ID, { title: "Mejores equipos del parche 2.2", excerpt: "Lo nuevo de 2.2" });
+    expect((await api.getPost(ID)).title).toBe(before.title);
+    expect((await api.getPending(ID))?.snapshot.title).toBe("Mejores equipos del parche 2.2");
+
+    expect((await api.releaseKinds()).find((k) => k.kind === "blog:post")?.actions).toContain("apply-pending");
+    const r = await api.createRelease({ name: "Parche 2.2" });
+    await api.addReleaseItem(r.id, { kind: "blog:post", ref: ID, action: "apply-pending" });
+    await api.publishRelease(r.id);
+    const after = await api.getPost(ID);
+    expect(after).toMatchObject({ title: "Mejores equipos del parche 2.2", excerpt: "Lo nuevo de 2.2", status: "published" });
+    expect(await api.getPending(ID)).toBeNull();
+
+    await api.revertRelease(r.id);
+    expect((await api.getPost(ID)).title).toBe(before.title);
+    expect((await api.getPending(ID))?.snapshot.title).toBe("Mejores equipos del parche 2.2");
+  });
+
+  it("a post without a pending version cannot be added to apply one", async () => {
+    const api = demoApi(() => "valhalla");
+    const r = await api.createRelease({ name: "Vacío" });
+    await expect(api.addReleaseItem(r.id, { kind: "blog:post", ref: ID, action: "apply-pending" })).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("the AI's help answers suggestions within their limits and a rewrite as one text", async () => {
+    const api = demoApi(() => "valhalla");
+    const titles = await api.assist({ task: "seo-title", text: "El parche 2.1 sube al equipo de hielo.", locale: "es", title: "Mejores equipos del parche 2.1 para empezar con buen pie y sin gastar" });
+    expect(titles.result).toBeNull();
+    expect(titles.suggestions.length).toBeGreaterThan(0);
+    expect(titles.suggestions.every((t) => t.length <= 60)).toBe(true);
+    const fixed = await api.assist({ task: "proofread", text: "Hola , mundo .", locale: "es" });
+    expect(fixed).toMatchObject({ result: "Hola, mundo.", suggestions: [] });
+  });
+});

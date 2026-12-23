@@ -59,6 +59,7 @@ describe("the words of a release", () => {
   it("says what each change does", () => {
     expect(actionLabel(item({ action: "publish" }))).toBe("Se publica");
     expect(actionLabel(item({ action: "unpublish" }))).toBe("Se retira de la web");
+    expect(actionLabel(item({ action: "apply-pending" }))).toBe("Sale su versión del parche");
     expect(actionLabel(item({ kind: "games:patch", action: "set-patch", payload: { version: " 2.4 " } }))).toBe("Pasa al parche 2.4");
     expect(actionLabel(item({ kind: "games:patch", action: "set-patch", payload: {} }))).toBe("Cambia el parche");
     expect(kindLabel("blog:post")).toBe("Artículo");

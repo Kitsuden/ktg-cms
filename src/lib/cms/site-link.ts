@@ -11,6 +11,8 @@
  *   · An older kon-blog shows only what was saved. A post that is not published is not on the site,
  *     so it is still saved first, as before. A published one is never saved from here: the preview
  *     shows the live version and says so.
+ *   · Writing the version for the patch (kon-blog 2.6.0), `flush()` saves that version and the link
+ *     asks for it with `?version=pending`: the site's preview page passes it on to kon-blog.
  */
 import type { CmsApi } from "#lib/api/client.ts";
 import type { Post } from "#lib/api/types.ts";
@@ -24,6 +26,8 @@ export interface SiteLink {
   token: string;
   /** The preview shows the unsaved work too (kon-blog 2.5.0). */
   unsaved: boolean;
+  /** The preview shows the version for the patch, not the published text (kon-blog 2.6.0). */
+  pending: boolean;
   /** Something the person should know about what they are looking at; empty when nothing. */
   note: string;
 }
@@ -34,6 +38,17 @@ export interface LinkDraft {
   state: SaveState;
   flush(): Promise<boolean>;
   save(): Promise<boolean>;
+  /** What saving writes; absent means the post. */
+  target?: "post" | "pending";
+}
+
+/** The site's preview address for a token, asking for the pending version when `pending`. */
+export function previewAddress(template: string, token: string, pending: boolean): string {
+  const url = template.replace("{token}", encodeURIComponent(token));
+  if (!pending) return url;
+  const hash = url.indexOf("#");
+  const [base, fragment] = hash < 0 ? [url, ""] : [url.slice(0, hash), url.slice(hash)];
+  return `${base}${base.includes("?") ? "&" : "?"}version=pending${fragment}`;
 }
 
 export const NOTE_LIVE_ONLY =
@@ -42,6 +57,21 @@ export const NOTE_BEHIND = "No se pudo mandar tu último cambio a Kitsuden: la v
 
 export async function siteLink(site: Site, draft: LinkDraft, api: Pick<CmsApi, "createPreviewLink">): Promise<SiteLink | null> {
   const flushed = await draft.flush();
+  if (draft.target === "pending") {
+    let link;
+    try {
+      link = await api.createPreviewLink(draft.id);
+    } catch {
+      return null;
+    }
+    return {
+      url: site.previewUrl ? previewAddress(site.previewUrl, link.token, true) : null,
+      token: link.token,
+      unsaved: false,
+      pending: true,
+      note: flushed ? "" : NOTE_BEHIND,
+    };
+  }
   let link;
   try {
     link = await api.createPreviewLink(draft.id, { unsaved: true });
@@ -56,9 +86,10 @@ export async function siteLink(site: Site, draft: LinkDraft, api: Pick<CmsApi, "
     else if (!(await draft.save())) return null;
   }
   return {
-    url: site.previewUrl ? site.previewUrl.replace("{token}", encodeURIComponent(link.token)) : null,
+    url: site.previewUrl ? previewAddress(site.previewUrl, link.token, false) : null,
     token: link.token,
     unsaved: link.unsaved,
+    pending: false,
     note,
   };
 }

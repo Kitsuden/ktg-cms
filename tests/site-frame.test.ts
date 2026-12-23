@@ -8,7 +8,7 @@ import type { ContentBlock, PreviewLink } from "#lib/api/types.ts";
 import { openBlocks, runStarts, saveBlocks } from "#lib/cms/blocks.ts";
 import { HINT_KIND } from "#lib/cms/cards.ts";
 import { approximationHTML, fromOurFrame, originOf, pickIn, readSiteMessage, targetOf } from "#lib/cms/site-frame.ts";
-import { NOTE_BEHIND, NOTE_LIVE_ONLY, siteLink, type LinkDraft } from "#lib/cms/site-link.ts";
+import { NOTE_BEHIND, NOTE_LIVE_ONLY, previewAddress, siteLink, type LinkDraft } from "#lib/cms/site-link.ts";
 import type { Site } from "#lib/cms/sites.ts";
 
 const md = (id: string, order: number, content: string): ContentBlock => ({ id, type: "richtext", order, data: { content } });
@@ -122,7 +122,23 @@ describe("the preview link never publishes", () => {
     expect(api.createPreviewLink).toHaveBeenCalledWith("p1", { unsaved: true });
     expect(d.flush).toHaveBeenCalled();
     expect(d.save).not.toHaveBeenCalled();
-    expect(l).toEqual({ url: "https://valhalla.gg/preview/tok", token: "tok", unsaved: true, note: "" });
+    expect(l).toEqual({ url: "https://valhalla.gg/preview/tok", token: "tok", unsaved: true, pending: false, note: "" });
+  });
+
+  it("kon-blog 2.6.0: writing the version for the patch, the link asks for that version", async () => {
+    const d = { ...draft("published", "dirty"), target: "pending" as const };
+    const api = { createPreviewLink: vi.fn(async () => link(false)) };
+    const l = await siteLink(site, d, api);
+    expect(d.flush).toHaveBeenCalled();
+    expect(d.save).not.toHaveBeenCalled();
+    expect(api.createPreviewLink).toHaveBeenCalledWith("p1");
+    expect(l).toEqual({ url: "https://valhalla.gg/preview/tok?version=pending", token: "tok", unsaved: false, pending: true, note: "" });
+  });
+
+  it("the pending version goes in the query, before any fragment, whatever the site's template", () => {
+    expect(previewAddress("https://a.gg/p/{token}", "t/1", false)).toBe("https://a.gg/p/t%2F1");
+    expect(previewAddress("https://a.gg/p?t={token}", "t", true)).toBe("https://a.gg/p?t=t&version=pending");
+    expect(previewAddress("https://a.gg/p/{token}#top", "t", true)).toBe("https://a.gg/p/t?version=pending#top");
   });
 
   it("an older kon-blog and a published post: never saves, and says the preview is the live version", async () => {

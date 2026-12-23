@@ -10,17 +10,34 @@
  * - **The lock** (`PUT /:id/lock`, 120 s) is taken on open and renewed every minute. Held by
  *   someone else, the article opens read-only, with «Tomar el relevo».
  * - **Warnings** of a save (`unknown-block-type`) mark the cards the site cannot draw.
+ * - **The patch version** (kon-blog 2.6.0, `PUT /:id/pending`): on a published post the person can
+ *   write the text for the next patch instead (`target = "pending"`). Then every save and autosave
+ *   goes to the pending version, never to the post: readers keep the published text until a
+ *   release applies it (`apply-pending`).
  */
 import { untrack } from "svelte";
 import type { EditorDoc } from "tallao/editor";
 
 import type { CmsApi } from "#lib/api/client.ts";
-import { ApiError, type Access, type Autosave, type EmailMode, type Layout, type LockState, type Post, type PostInput } from "#lib/api/types.ts";
+import {
+  ApiError,
+  type Access,
+  type Autosave,
+  type AutosaveSnapshot,
+  type EmailMode,
+  type Layout,
+  type LockState,
+  type PendingVersion,
+  type Post,
+  type PostInput,
+} from "#lib/api/types.ts";
 
 import { openBlocks, saveBlocks, type Anchors, type Stretch } from "./blocks.ts";
 import { TEMPLATE_BY_ID } from "./templates.ts";
 
 export type SaveState = "idle" | "dirty" | "saving" | "saved" | "error";
+/** What saving writes: the post, or its version for the next patch (kon-blog 2.6.0). */
+export type SaveTarget = "post" | "pending";
 
 const AUTOSAVE_MS = 4000;
 const LOCK_RENEW_MS = 60_000;
@@ -62,6 +79,11 @@ export class Draft {
   /** Who holds the lock when it is someone else: presence names them by it. */
   lockHolder = $state<{ id: string; name: string } | null>(null);
   warned = $state<Set<string>>(new Set());
+  /** The post's version for the patch, as the server has it; null when there is none. */
+  pending = $state<PendingVersion | null>(null);
+  /** This kon-blog keeps patch versions (2.6.0). */
+  supportsPending = $state(false);
+  target = $state<SaveTarget>("post");
 
   #stretches: Stretch[] = [];
   /** Where the blocks last sent to the server (saved or autosaved) start in the editor. */
@@ -97,6 +119,7 @@ export class Draft {
       } catch {
         // No autosave to offer.
       }
+      await this.refreshPending();
       this.#ready = true;
     } catch (e) {
       this.loadError = e instanceof ApiError && e.status === 404 ? "Este artículo no existe o lo han borrado." : e instanceof Error ? e.message : "No se pudo abrir el artículo.";
@@ -184,20 +207,26 @@ export class Draft {
     return this.autosave();
   }
 
+  /** The editorial fields on screen, as an autosave or a pending version takes them. */
+  #snapshot(): AutosaveSnapshot {
+    const b = this.#body();
+    return {
+      title: b.title,
+      excerpt: b.excerpt ?? null,
+      metaTitle: b.metaTitle?.slice(0, 70) ?? null,
+      metaDescription: b.metaDescription?.slice(0, 170) ?? null,
+      blocks: b.blocks,
+      layout: b.layout,
+      ...(this.post?.updatedAt ? { baseUpdatedAt: new Date(this.post.updatedAt).toISOString() } : {}),
+    };
+  }
+
   /** True when the server has the autosave (or there was nothing to send). */
   async autosave(): Promise<boolean> {
     if (this.state !== "dirty" || this.readOnly) return this.state !== "dirty";
+    if (this.target === "pending") return this.savePending();
     try {
-      const b = this.#body();
-      await this.api.saveAutosave(this.id, {
-        title: b.title,
-        excerpt: b.excerpt ?? null,
-        metaTitle: b.metaTitle?.slice(0, 70) ?? null,
-        metaDescription: b.metaDescription?.slice(0, 170) ?? null,
-        blocks: b.blocks,
-        layout: b.layout,
-        ...(this.post?.updatedAt ? { baseUpdatedAt: new Date(this.post.updatedAt).toISOString() } : {}),
-      });
+      await this.api.saveAutosave(this.id, this.#snapshot());
       this.autosavedAt = Date.now();
       return true;
     } catch {
@@ -206,11 +235,88 @@ export class Draft {
     }
   }
 
+  // ── The version for the patch (kon-blog 2.6.0) ────────────────────────────
+
+  /** Reads the pending version again; an older kon-blog has none and the screens hide it. */
+  async refreshPending() {
+    try {
+      const v = await this.api.getPending(this.id);
+      this.supportsPending = v !== undefined;
+      this.pending = v ?? null;
+    } catch {
+      // Not readable now: the post still opens.
+    }
+  }
+
+  /** Writes what is on screen as the pending version. Never touches the post. */
+  async savePending(): Promise<boolean> {
+    if (this.readOnly || !this.post) return false;
+    if (this.#autosaveTimer) clearTimeout(this.#autosaveTimer);
+    this.state = "saving";
+    this.saveError = "";
+    try {
+      await this.api.savePending(this.id, this.#snapshot());
+      this.#stretches = this.#pending;
+      this.state = "saved";
+      this.savedAt = Date.now();
+      await this.refreshPending();
+      return true;
+    } catch (e) {
+      this.state = "error";
+      this.saveError = e instanceof Error ? e.message : "No se pudo guardar la versión del parche.";
+      return false;
+    }
+  }
+
+  /**
+   * From now on, saving writes the version for the patch. With one on the server, it replaces
+   * what is on screen; without one, the text on screen becomes its start.
+   */
+  async editPending() {
+    if (!this.supportsPending || this.readOnly) return;
+    if (this.#autosaveTimer) clearTimeout(this.#autosaveTimer);
+    await this.refreshPending();
+    const v = this.pending;
+    this.target = "pending";
+    if (v) {
+      await this.#apply(v.snapshot, true);
+      this.state = "idle";
+    } else {
+      this.state = "dirty";
+      await this.savePending();
+    }
+  }
+
+  /** Back to the published text; the pending version stays on the server, saved first. */
+  async leavePending() {
+    if (this.target !== "pending") return;
+    if (this.state === "dirty" && !(await this.savePending())) return;
+    this.target = "post";
+    await this.reload();
+  }
+
+  /** Throws the pending version away (and goes back to the published text if it was open). */
+  async discardPending() {
+    await this.api.discardPending(this.id);
+    this.pending = null;
+    if (this.target === "pending") {
+      this.target = "post";
+      await this.reload();
+    }
+  }
+
   /**
    * Saves a revision. `force` overwrites someone else's save (after the person chose to).
    * Returns false when nothing was written.
    */
   async save(force = false, extra: PostInput = {}): Promise<boolean> {
+    if (this.target === "pending") {
+      if (Object.keys(extra).length) {
+        this.saveError = "Estás escribiendo la versión del parche: vuelve al texto publicado para cambiar el estado.";
+        return false;
+      }
+      return this.savePending();
+    }
     if (this.readOnly || !this.post) return false;
     if (this.#autosaveTimer) clearTimeout(this.#autosaveTimer);
     this.state = "saving";
@@ -242,6 +348,7 @@ export class Draft {
   }
 
   async publish(): Promise<boolean> {
+    if (this.target === "pending") return false;
     if (!(await this.save())) return false;
     try {
       const p = await this.api.publishPost(this.id);
@@ -254,6 +361,7 @@ export class Draft {
   }
 
   async schedule(when: string): Promise<boolean> {
+    if (this.target === "pending") return false;
     if (!(await this.save())) return false;
     try {
       const p = await this.api.schedulePost(this.id, when);
@@ -274,7 +382,16 @@ export class Draft {
   async recover() {
     const a = this.recovery;
     if (!a) return;
-    const s = a.snapshot;
+    await this.#apply(a.snapshot);
+    this.recovery = null;
+    this.state = "dirty";
+  }
+
+  /**
+   * Puts a snapshot's fields on screen. `own`: the blocks become this copy's own (a pending
+   * version is saved from them); a recovered autosave keeps the post's, as it always did.
+   */
+  async #apply(s: AutosaveSnapshot, own = false) {
     if (s.title !== undefined) this.title = s.title;
     if (s.excerpt !== undefined) this.excerpt = s.excerpt ?? "";
     if (s.metaTitle !== undefined) this.metaTitle = s.metaTitle ?? "";
@@ -283,10 +400,12 @@ export class Draft {
     if (s.blocks) {
       const opened = await openBlocks(s.blocks);
       this.doc = opened.doc;
+      if (own) {
+        this.#stretches = opened.stretches;
+        this.#anchors = opened.anchors;
+      }
       this.version++;
     }
-    this.recovery = null;
-    this.state = "dirty";
   }
 
   async discardRecovery() {

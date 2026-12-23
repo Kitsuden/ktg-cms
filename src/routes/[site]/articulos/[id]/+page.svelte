@@ -169,7 +169,7 @@
   // ── Saving ───────────────────────────────────────────────────────────────
   async function save() {
     if (raw !== null) await leaveRaw();
-    if (await draft.save()) toast.success("Guardado");
+    if (await draft.save()) toast.success(draft.target === "pending" ? "Guardado para el parche" : "Guardado");
   }
 
   function runChecks(): Check[] {
@@ -415,9 +415,10 @@
       case "saving":
         return "Guardando…";
       case "dirty":
+        if (draft.target === "pending") return "Versión del parche: cambios sin guardar";
         return draft.autosavedAt ? `Cambios sin guardar · copia automática ${ago(draft.autosavedAt)}` : "Cambios sin guardar";
       case "saved":
-        return `Guardado ${ago(draft.savedAt)}`;
+        return draft.target === "pending" ? `Versión del parche guardada ${ago(draft.savedAt)}` : `Guardado ${ago(draft.savedAt)}`;
       case "error":
         return "No se guardó";
       default:
@@ -452,8 +453,14 @@
       <Badge variant={STATUS[post.status].variant} dot>{STATUS[post.status].label}</Badge>
       <Button variant="ghost" size="sm" onclick={() => (previewing = true)} title="Vista previa (Ctrl+Mayús+P)">Vista previa</Button>
       <Button variant={onSite ? "secondary" : "ghost"} size="sm" aria-pressed={onSite} onclick={toggleSite} title="Editar en la web: pincha un bloque de la página para ir a él (Ctrl+Mayús+E)">En la web</Button>
-      <Button variant="secondary" size="sm" disabled={draft.readOnly || draft.state === "saving"} onclick={save} title="Guardar (Ctrl+S)">Guardar</Button>
-      {#if post.status === "published"}
+      {#if draft.target === "pending"}
+        <Button size="sm" disabled={draft.readOnly} loading={draft.state === "saving"} onclick={save} title="Guardar la versión del parche (Ctrl+S)">Guardar para el parche</Button>
+      {:else}
+        <Button variant="secondary" size="sm" disabled={draft.readOnly || draft.state === "saving"} onclick={save} title="Guardar (Ctrl+S)">Guardar</Button>
+      {/if}
+      {#if draft.target === "pending"}
+        <!-- Updating or publishing would write the post itself: back to the published text first. -->
+      {:else if post.status === "published"}
         <Button size="sm" disabled={draft.readOnly} loading={draft.state === "saving"} onclick={save}>Actualizar</Button>
       {:else}
         <Button size="sm" disabled={draft.readOnly} loading={draft.state === "saving"} onclick={() => ask("publish")}>Publicar</Button>
@@ -480,6 +487,14 @@
             <Alert variant="warning" title={`${draft.lockedBy} está editando este artículo`}>
               Lo ves en solo lectura para no pisar su trabajo.
               <div class="c-row act"><Button size="sm" variant="secondary" onclick={() => (takingOver = true)}>Tomar el relevo</Button></div>
+            </Alert>
+          {/if}
+          {#if draft.target === "pending"}
+            <Alert variant="info" title="Escribes la versión para el parche">
+              Lo que guardes aquí no cambia el artículo publicado: sale cuando lo aplique un lanzamiento de Día de parche (en Publicación).
+              <div class="c-row act">
+                <Button size="sm" variant="secondary" onclick={() => draft.leavePending()}>Volver al texto publicado</Button>
+              </div>
             </Alert>
           {/if}
           {#if draft.recovery}

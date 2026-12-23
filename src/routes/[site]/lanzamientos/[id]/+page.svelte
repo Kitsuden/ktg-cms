@@ -81,6 +81,19 @@
   // ── Adding an article ──────────────────────────────────────────────────
   let postId = $state<string | null>(null);
   let postAction = $state("publish");
+  /** The core's kon-blog applies a post's version for the patch (2.6.0). */
+  let appliesPending = $state(false);
+  $effect(() => {
+    cms.api
+      .releaseKinds()
+      .then((kinds) => (appliesPending = kinds.some((k) => k.kind === "blog:post" && k.actions.includes("apply-pending"))))
+      .catch(() => (appliesPending = false));
+  });
+  const POST_ACTIONS = $derived([
+    { value: "publish", label: "Se publica" },
+    { value: "unpublish", label: "Se retira" },
+    ...(appliesPending ? [{ value: "apply-pending", label: "Sale su versión del parche" }] : []),
+  ]);
   const foundPosts = new Map<string, PostRow>();
 
   async function findPosts(query: string) {
@@ -90,10 +103,22 @@
     return page.docs.map((p) => ({ value: p.id, label: `${p.title} (${STATUS[p.status].label.toLowerCase()})`, disabled: taken.has(p.id) }));
   }
 
-  /** A published post is most likely retired; anything else, published. */
+  /**
+   * A published post with a version for the patch most likely gets it; another published post is
+   * most likely retired; anything else, published.
+   */
   $effect(() => {
     const p = postId ? foundPosts.get(postId) : null;
-    if (p) postAction = p.status === "published" ? "unpublish" : "publish";
+    if (!p) return;
+    postAction = p.status === "published" ? "unpublish" : "publish";
+    if (p.status !== "published" || !appliesPending) return;
+    const asked = p.id;
+    cms.api
+      .getPending(asked)
+      .then((v) => {
+        if (v && postId === asked) postAction = "apply-pending";
+      })
+      .catch(() => {});
   });
 
   async function addPost() {
@@ -292,10 +317,7 @@
                 <Select
                 bind:value={postAction}
                 ariaLabel="Qué le pasa al publicar"
-                options={[
-                  { value: "publish", label: "Se publica" },
-                  { value: "unpublish", label: "Se retira" },
-                  ]}
+                options={POST_ACTIONS}
                 />
               </div>
               <Button variant="secondary" disabled={!postId || working} onclick={addPost}>Añadir</Button>

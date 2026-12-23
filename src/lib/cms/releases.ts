@@ -51,6 +51,7 @@ export function actionLabel(item: Pick<ReleaseItem, "kind" | "action" | "payload
   }
   if (item.action === "publish") return "Se publica";
   if (item.action === "unpublish") return "Se retira de la web";
+  if (item.kind === "blog:post" && item.action === "apply-pending") return "Sale su versión del parche";
   return item.action;
 }
 
