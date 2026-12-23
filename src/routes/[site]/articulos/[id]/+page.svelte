@@ -35,7 +35,7 @@
     Textarea,
     toast,
   } from "tallao";
-  import { BlockEditor, parseHTML, plainText, type CardKind, type EditorDoc, type EditorNode, type LinkSuggestion } from "tallao/editor";
+  import { BlockEditor, parseHTML, plainText, type CardKind, type EditorDoc, type EditorNode, type LinkSuggestion, type SelectedText } from "tallao/editor";
 
   import type { PresenceState } from "#lib/api/presence.ts";
   import { useCms } from "#lib/cms/app.svelte.ts";
@@ -45,6 +45,7 @@
   import { CARD_BY_KIND, HINT_KIND, siteCards } from "#lib/cms/cards.ts";
   import { checks, type Check } from "#lib/cms/checks.ts";
   import { Draft } from "#lib/cms/draft.svelte.ts";
+  import { rewriteMessage, rewriteSelection, rewriteTools, type RewriteKind } from "#lib/cms/rewrite.ts";
   import { ago, fromLocalInput, language, STATUS } from "#lib/cms/format.ts";
   import HistoryPanel from "#lib/cms/panels/HistoryPanel.svelte";
   import LanguagesPanel from "#lib/cms/panels/LanguagesPanel.svelte";
@@ -162,6 +163,37 @@
   let scheduleAt = $state("");
   let pending = $state<{ action: "publish" | "schedule"; list: Check[] } | null>(null);
   let takingOver = $state(false);
+
+  // ── AI on a selection of the body (kon-blog 2.6.0 + tallao's selectionTools) ──
+  /** kon-blog's AI is there and has an agent; false offers nothing (also on an older kon-blog). */
+  let aiReady = $state(false);
+  $effect(() => {
+    cms.api
+      .aiStatus()
+      .then((s) => (aiReady = !!s?.ready))
+      .catch(() => (aiReady = false));
+  });
+  let rewriting = false;
+  const selectionTools = $derived(aiReady && draft && !draft.readOnly ? rewriteTools(rewrite) : []);
+
+  async function rewrite(kind: RewriteKind, selected: SelectedText) {
+    const d = draft;
+    if (rewriting || !d?.post) return;
+    rewriting = true;
+    const t = toast(kind.working, { duration: Infinity });
+    try {
+      const outcome = await rewriteSelection(
+        { api: cms.api, post: { id: d.id, locale: d.post.locale, title: d.title }, replace: (s, md) => editor?.replaceSelection(s, md) ?? false },
+        kind.task,
+        selected,
+      );
+      const said = rewriteMessage(kind, outcome);
+      toast[said.tone](said.text);
+    } finally {
+      toast.dismiss(t);
+      rewriting = false;
+    }
+  }
 
   const words = $derived(draft ? wordsOf(plainText(draft.doc)) : 0);
   const minutes = $derived(Math.max(1, Math.round(words / 220)));
@@ -553,6 +585,7 @@
                 readonly={draft.readOnly}
                 {cards}
                 {linkSearch}
+                {selectionTools}
                 ariaLabel="Texto del artículo"
                 placeholder="Escribe, o pulsa / para insertar una tarjeta"
                 onchange={() => draft.touch()}
