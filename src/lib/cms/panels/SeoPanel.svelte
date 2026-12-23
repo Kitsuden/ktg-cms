@@ -1,7 +1,7 @@
 <!--
   SEO: the title and description for search engines with their limits (kon-blog cuts at 70 and
   170), the excerpt, a snippet of how Google shows it, and kon-blog's own check (validate-seo).
-  With kon-blog 2.6.0 and its AI ready, each field can ask for suggestions (`POST /ai/assist`):
+  With kon-blog 2.7.0 and its AI ready, each field can ask for suggestions (`POST /ai/assist`):
   nothing is written until the person picks one.
 -->
 <script lang="ts">
@@ -43,7 +43,7 @@
 
   const count = (n: number, max: number) => `${n}/${max}`;
 
-  // ── Suggestions with AI (kon-blog 2.6.0) ───────────────────────────────
+  // ── Suggestions with AI (kon-blog 2.7.0) ───────────────────────────────
   type SeoField = "metaTitle" | "metaDescription" | "excerpt";
   const TASK: Record<SeoField, AssistTask> = { metaTitle: "seo-title", metaDescription: "meta-description", excerpt: "excerpt" };
   const LIMIT: Record<SeoField, number> = { metaTitle: 70, metaDescription: 170, excerpt: 300 };

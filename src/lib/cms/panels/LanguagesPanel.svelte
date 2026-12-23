@@ -2,7 +2,7 @@
   Idiomas: the article's versions in the site's languages (kon-blog translations), what is missing
   and what is out of date, start a translation, and mark one as up to date.
 
-  With kon-blog 2.5.0 and its AI set up (`aiStatus().ready`), «Traducir con IA» writes the missing
+  With kon-blog 2.6.0 and its AI set up (`aiStatus().ready`), «Traducir con IA» writes the missing
   version as a draft, translated; on a version that is out of date, «Retraducir con IA» writes the
   translation into your autosave of it, which its editor offers to restore. Nothing is published.
 -->

@@ -1,6 +1,6 @@
 /**
  * AI on a stretch of the article body: the person selects text in the editor and picks
- * Acortar, Alargar or Corregir in its toolbar (tallao's `selectionTools`). kon-blog 2.6.0's
+ * Acortar, Alargar or Corregir in its toolbar (tallao's `selectionTools`). kon-blog 2.7.0's
  * `POST /api/blog/ai/assist` gets the selection as Markdown, with the article's title and id so
  * the model sees its game's glossary, and the answer replaces the selection as one undo step.
  *

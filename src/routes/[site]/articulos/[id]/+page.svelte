@@ -164,7 +164,7 @@
   let pending = $state<{ action: "publish" | "schedule"; list: Check[] } | null>(null);
   let takingOver = $state(false);
 
-  // ── AI on a selection of the body (kon-blog 2.6.0 + tallao's selectionTools) ──
+  // ── AI on a selection of the body (kon-blog 2.7.0 + tallao's selectionTools) ──
   /** kon-blog's AI is there and has an agent; false offers nothing (also on an older kon-blog). */
   let aiReady = $state(false);
   $effect(() => {

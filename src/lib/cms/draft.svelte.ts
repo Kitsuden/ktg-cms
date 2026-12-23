@@ -10,7 +10,7 @@
  * - **The lock** (`PUT /:id/lock`, 120 s) is taken on open and renewed every minute. Held by
  *   someone else, the article opens read-only, with «Tomar el relevo».
  * - **Warnings** of a save (`unknown-block-type`) mark the cards the site cannot draw.
- * - **The patch version** (kon-blog 2.6.0, `PUT /:id/pending`): on a published post the person can
+ * - **The patch version** (kon-blog 2.7.0, `PUT /:id/pending`): on a published post the person can
  *   write the text for the next patch instead (`target = "pending"`). Then every save and autosave
  *   goes to the pending version, never to the post: readers keep the published text until a
  *   release applies it (`apply-pending`).
@@ -36,7 +36,7 @@ import { openBlocks, saveBlocks, type Anchors, type Stretch } from "./blocks.ts"
 import { TEMPLATE_BY_ID } from "./templates.ts";
 
 export type SaveState = "idle" | "dirty" | "saving" | "saved" | "error";
-/** What saving writes: the post, or its version for the next patch (kon-blog 2.6.0). */
+/** What saving writes: the post, or its version for the next patch (kon-blog 2.7.0). */
 export type SaveTarget = "post" | "pending";
 
 const AUTOSAVE_MS = 4000;
@@ -235,7 +235,7 @@ export class Draft {
     }
   }
 
-  // ── The version for the patch (kon-blog 2.6.0) ────────────────────────────
+  // ── The version for the patch (kon-blog 2.7.0) ────────────────────────────
 
   /** Reads the pending version again; an older kon-blog has none and the screens hide it. */
   async refreshPending() {

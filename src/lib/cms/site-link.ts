@@ -11,7 +11,7 @@
  *   · An older kon-blog shows only what was saved. A post that is not published is not on the site,
  *     so it is still saved first, as before. A published one is never saved from here: the preview
  *     shows the live version and says so.
- *   · Writing the version for the patch (kon-blog 2.6.0), `flush()` saves that version and the link
+ *   · Writing the version for the patch (kon-blog 2.7.0), `flush()` saves that version and the link
  *     asks for it with `?version=pending`: the site's preview page passes it on to kon-blog.
  */
 import type { CmsApi } from "#lib/api/client.ts";
@@ -26,7 +26,7 @@ export interface SiteLink {
   token: string;
   /** The preview shows the unsaved work too (kon-blog 2.5.0). */
   unsaved: boolean;
-  /** The preview shows the version for the patch, not the published text (kon-blog 2.6.0). */
+  /** The preview shows the version for the patch, not the published text (kon-blog 2.7.0). */
   pending: boolean;
   /** Something the person should know about what they are looking at; empty when nothing. */
   note: string;

@@ -152,7 +152,7 @@ export interface Autosave {
 }
 
 /**
- * A published post's next text, waiting for a release (kon-blog 2.6.0, `PUT /:id/pending`): one per
+ * A published post's next text, waiting for a release (kon-blog 2.7.0, `PUT /:id/pending`): one per
  * post. A release applies it with the `blog:post` action `apply-pending`.
  */
 export interface PendingVersion {
@@ -400,7 +400,7 @@ export interface ReleaseFields {
   scheduledAt?: string | null;
 }
 
-// ─── AI translation (kon-blog 2.5.0) ──────────────────────────────────────────
+// ─── AI translation (kon-blog 2.6.0) ──────────────────────────────────────────
 
 /** `GET /api/blog/ai/settings`, reduced to what the editor needs. */
 export interface AiStatus {
@@ -421,7 +421,7 @@ export interface AiTranslation {
   postId: string;
 }
 
-/** What the AI can do with a piece of text (kon-blog 2.6.0, `POST /api/blog/ai/assist`). */
+/** What the AI can do with a piece of text (kon-blog 2.7.0, `POST /api/blog/ai/assist`). */
 export type AssistTask = "shorten" | "lengthen" | "proofread" | "seo-title" | "excerpt" | "meta-description";
 
 export interface AssistResult {

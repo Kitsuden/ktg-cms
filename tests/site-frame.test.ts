@@ -125,7 +125,7 @@ describe("the preview link never publishes", () => {
     expect(l).toEqual({ url: "https://valhalla.gg/preview/tok", token: "tok", unsaved: true, pending: false, note: "" });
   });
 
-  it("kon-blog 2.6.0: writing the version for the patch, the link asks for that version", async () => {
+  it("kon-blog 2.7.0: writing the version for the patch, the link asks for that version", async () => {
     const d = { ...draft("published", "dirty"), target: "pending" as const };
     const api = { createPreviewLink: vi.fn(async () => link(false)) };
     const l = await siteLink(site, d, api);

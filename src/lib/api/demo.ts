@@ -49,7 +49,7 @@ interface Store {
   posts: DemoPost[];
   revisions: (Revision & { postId: string })[];
   autosaves: Record<string, Autosave>;
-  /** Absent in a copy saved before kon-blog 2.6.0: starts empty. */
+  /** Absent in a copy saved before kon-blog 2.7.0: starts empty. */
   pending?: Record<string, PendingVersion>;
   /** Each game's glossary (kon-games 2.6.0); absent in an older copy: the seed's. */
   glossaries?: Record<string, GlossaryEntry[]>;

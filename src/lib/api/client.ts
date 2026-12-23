@@ -83,7 +83,7 @@ export interface CmsApi {
    */
   createPreviewLink(id: string, options?: { unsaved?: boolean }): Promise<PreviewLink>;
   /**
-   * The post's version for the patch (kon-blog 2.6.0). `undefined` when this kon-blog has none
+   * The post's version for the patch (kon-blog 2.7.0). `undefined` when this kon-blog has none
    * (older than 2.6.0): the screens then do not offer it.
    */
   getPending(id: string): Promise<PendingVersion | null | undefined>;
@@ -129,11 +129,11 @@ export interface CmsApi {
   /** The options of a `remote-select` field, from the list another kon answers. */
   remoteOptions(source: RemoteSource): Promise<RemoteOption[]>;
   maps(game?: string): Promise<PickItem[]>;
-  // AI translation (kon-blog 2.5.0)
+  // AI translation (kon-blog 2.6.0)
   /** Whether AI translation can run here; `null` when this kon-blog has none or it is not for this account. */
   aiStatus(): Promise<AiStatus | null>;
   translateWithAi(id: string, locale: string): Promise<AiTranslation>;
-  /** Writing help (kon-blog 2.6.0): writes nothing; the editor keeps what the person picks. */
+  /** Writing help (kon-blog 2.7.0): writes nothing; the editor keeps what the person picks. */
   assist(body: { task: AssistTask; text: string; locale: string; title?: string; postId?: string }): Promise<AssistResult>;
   // Content releases (the core's /api/releases): «Día de parche»
   releaseKinds(): Promise<ReleaseKind[]>;
@@ -259,7 +259,7 @@ export function httpApi(base: string, fetcher: Fetch, onExpired: () => void): Cm
       const link = await call<PreviewLink>("POST", blog(`/${id$(id)}/preview-link`), {});
       return { ...link, unsaved: false };
     },
-    // /api/blog/:id/pending — get / save / discard-pending-version (kon-blog 2.6.0)
+    // /api/blog/:id/pending — get / save / discard-pending-version (kon-blog 2.7.0)
     getPending: async (id) => {
       try {
         return (await call<{ pending: PendingVersion | null }>("GET", blog(`/${id$(id)}/pending`))).pending;
@@ -383,7 +383,7 @@ export function httpApi(base: string, fetcher: Fetch, onExpired: () => void): Cm
         .map((row) => ({ value: String(row[source.valueKey]), label: String(row[source.labelKey] ?? row[source.valueKey]) }));
     },
 
-    // GET /api/blog/ai/settings (kon-blog 2.5.0). An older kon-blog answers 404 (the path falls on
+    // GET /api/blog/ai/settings (kon-blog 2.6.0). An older kon-blog answers 404 (the path falls on
     // get-post); an account the policy leaves out, 403: no AI here, not an error.
     aiStatus: async () => {
       try {
@@ -406,7 +406,7 @@ export function httpApi(base: string, fetcher: Fetch, onExpired: () => void): Cm
       return { kind: r.translation.kind, postId };
     },
 
-    // POST /api/blog/ai/assist — assist-with-ai (kon-blog 2.6.0)
+    // POST /api/blog/ai/assist — assist-with-ai (kon-blog 2.7.0)
     assist: async (body) => {
       const r = await call<AssistResult>("POST", blog("/ai/assist"), body);
       return { task: r.task, result: r.result ?? null, suggestions: r.suggestions ?? [], glossaryTerms: r.glossaryTerms ?? 0 };

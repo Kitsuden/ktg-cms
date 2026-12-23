@@ -3,7 +3,7 @@
   comments, plus the review (advice, never a lock: publishing does not need approval, question 5).
   Access, email and game patch are kon-blog 2.4.0 fields; on an older kon-blog the sections say
   what is missing instead of offering choices that would not be saved. The version for the patch
-  (kon-blog 2.6.0) is offered on a published post only: it goes out with a «Día de parche» release.
+  (kon-blog 2.7.0) is offered on a published post only: it goes out with a «Día de parche» release.
 -->
 <script lang="ts">
   import { Alert, Badge, Button, Checkbox, Field, Input, Select, Switch, toast } from "tallao";
@@ -67,7 +67,7 @@
     }
   }
 
-  // ── The version for the patch (kon-blog 2.6.0) ─────────────────────────
+  // ── The version for the patch (kon-blog 2.7.0) ─────────────────────────
   /** Releases that still take changes, and whether this core applies a pending version in one. */
   let openReleases = $state<Release[]>([]);
   let releasesApply = $state(false);

@@ -52,7 +52,7 @@ describe("demo saves", () => {
   });
 });
 
-describe("demo: the version for the patch and the AI's help (kon-blog 2.6.0)", () => {
+describe("demo: the version for the patch and the AI's help (kon-blog 2.7.0)", () => {
   beforeEach(() => localStorage.clear());
 
   it("keeps the next text apart; a release applies it and its revert brings both back", async () => {
