@@ -10,6 +10,7 @@ import type {
   Autosave,
   AutosaveSnapshot,
   PendingVersion,
+  GlossaryEntry,
   CalendarEntry,
   ContentBlock,
   LockState,
@@ -50,6 +51,8 @@ interface Store {
   autosaves: Record<string, Autosave>;
   /** Absent in a copy saved before kon-blog 2.6.0: starts empty. */
   pending?: Record<string, PendingVersion>;
+  /** Each game's glossary (kon-games 2.6.0); absent in an older copy: the seed's. */
+  glossaries?: Record<string, GlossaryEntry[]>;
   notes: Record<string, Note[]>;
   media: MediaItem[];
   session: Session | null;
@@ -255,6 +258,16 @@ function load(): Store {
 
 const wait = (ms = 120) => new Promise((r) => setTimeout(r, ms));
 
+/** Wuthering Waves comes with a glossary, so the screen and the AI have something to show. */
+const DEMO_GLOSSARIES: Record<string, GlossaryEntry[]> = {
+  "g-wuwa": [
+    { term: "Rover", keep: true, note: "El protagonista: no se traduce." },
+    { term: "Echo", translations: { es: "Eco", pt: "Eco" } },
+    { term: "Resonator", translations: { es: "Resonador", pt: "Ressonador" } },
+    { term: "Tacet Discord", translations: { es: "Discordia Tácita" } },
+  ],
+};
+
 const DEMO_GAMES = [
   { id: "g-wuwa", title: "Wuthering Waves", slug: "wuthering-waves", currentPatch: "2.3" },
   { id: "g-hsr", title: "Honkai: Star Rail", slug: "honkai-star-rail", currentPatch: "3.4" },
@@ -264,6 +277,11 @@ const DEMO_GAMES = [
 
 export function demoApi(siteOfQuery: (q: Record<string, string>) => string): CmsApi {
   const db = load();
+  /** What kon-games stores: an empty glossary is null. */
+  const glossaryOfDemo = (id: string): GlossaryEntry[] | null => {
+    const list = (db.glossaries ?? DEMO_GLOSSARIES)[id];
+    return list?.length ? structuredClone(list) : null;
+  };
   /**
    * What reaches the API is JSON. The app hands the demo live Svelte state, which structuredClone
    * cannot copy: a save went through and then threw, so the next one looked like a conflict.
@@ -825,13 +843,22 @@ export function demoApi(siteOfQuery: (q: Record<string, string>) => string): Cms
     async games(search) {
       await wait(80);
       const s = search.toLowerCase();
-      return DEMO_GAMES.filter((g) => g.title.toLowerCase().includes(s));
+      return DEMO_GAMES.filter((g) => g.title.toLowerCase().includes(s)).map((g) => ({ ...g, glossary: glossaryOfDemo(g.id) }));
     },
     async game(id) {
       await wait(80);
       const g = DEMO_GAMES.find((x) => x.id === id);
       if (!g) throw new ApiError(404, "Game not found");
-      return g;
+      return { ...g, glossary: glossaryOfDemo(g.id) };
+    },
+    async saveGlossary(id, glossary) {
+      await wait(300);
+      const g = DEMO_GAMES.find((x) => x.id === id);
+      if (!g) throw new ApiError(404, "Game not found");
+      if (glossary && glossary.length > 300) throw new ApiError(422, "A glossary has at most 300 terms");
+      db.glossaries = { ...(db.glossaries ?? structuredClone(DEMO_GLOSSARIES)), [id]: wire(glossary ?? []) };
+      save();
+      return { ...g, glossary: glossaryOfDemo(id) };
     },
     async tiers() {
       await wait(80);

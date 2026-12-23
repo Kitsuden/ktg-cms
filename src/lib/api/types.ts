@@ -257,6 +257,20 @@ export interface Game {
   slug: string;
   /** kon-games: the game's current version, for the outdated-patch notice. */
   currentPatch?: string | null;
+  /** kon-games 2.6.0: names kon-blog's AI keeps or translates its own way. */
+  glossary?: GlossaryEntry[] | null;
+}
+
+/**
+ * One term of a game's glossary (kon-games 2.6.0 `games.glossary`): a name never translated
+ * (`keep`), or its official name per language. kon-blog gives the AI the terms its text uses.
+ */
+export interface GlossaryEntry {
+  term: string;
+  keep?: boolean;
+  /** { es: "Eco", pt: "Eco" } */
+  translations?: Record<string, string>;
+  note?: string;
 }
 
 /** A membership plan (kon-members `GET /tiers`). */

@@ -14,6 +14,7 @@ import type {
   BlockTypeSpec,
   CalendarEntry,
   Game,
+  GlossaryEntry,
   LockState,
   MediaChanges,
   MediaItem,
@@ -116,6 +117,8 @@ export interface CmsApi {
   updateMedia(id: string, changes: MediaChanges): Promise<MediaItem>;
   games(search: string): Promise<Game[]>;
   game(id: string): Promise<Game>;
+  /** Replaces a game's glossary (null clears it). kon-games 2.6.0; staff only. */
+  saveGlossary(id: string, glossary: GlossaryEntry[] | null): Promise<Game>;
   // Members and newsletter (kon-members, kon-newsletter): empty when the kon is not installed
   tiers(): Promise<Tier[]>;
   newsletters(): Promise<Newsletter[]>;
@@ -330,6 +333,8 @@ export function httpApi(base: string, fetcher: Fetch, onExpired: () => void): Cm
     // GET /api/games, GET /api/games/:id (kon-games)
     games: async (search) => (await call<{ docs: Game[] }>("GET", "/api/games", undefined, { search, limit: 20, includeMedia: "false" })).docs,
     game: (id) => call("GET", `/api/games/${id$(id)}`, undefined, { includeMedia: "false" }),
+    // PATCH /api/games/:id — update-game, only the `glossary` column
+    saveGlossary: (id, glossary) => call("PATCH", `/api/games/${id$(id)}`, { glossary }),
     // GET /api/members/tiers (public), GET /api/newsletter/newsletters (admin). A missing kon or a
     // refused list is no choice to offer, not an error.
     tiers: async () => {
