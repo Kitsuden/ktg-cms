@@ -138,3 +138,7 @@ pnpm check   # svelte-check
 pnpm test    # vitest: block round trip, sites, cards, pre-publish checks, the demo's save rules, «Editar en la web»
 pnpm build   # adapter-node; `pnpm start` runs server.js: ./build plus the WebSocket forwarder
 ```
+
+## License
+
+MIT. See [LICENSE](LICENSE).

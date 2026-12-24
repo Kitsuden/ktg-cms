@@ -9,7 +9,7 @@
     "#lib": "./src/lib",
     "#lib/*": "./src/lib/*"
   },
-  "license": "UNLICENSED",
+  "license": "MIT",
   "scripts": {
     "dev": "vite dev --port 4430 --strictPort",
     "build": "vite build",
