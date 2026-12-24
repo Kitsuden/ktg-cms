@@ -75,8 +75,8 @@ importers:
         specifier: ^4.3.0
         version: 4.8.1(picomatch@4.0.7)(svelte@5.61.1)(typescript@6.0.3)
       tallao:
-        specifier: link:../tallao-editor
-        version: link:../tallao-editor
+        specifier: github:tallao-ui/tallao#ab6ca6bf17fde095b2820b1f692eb1fc4ff81837
+        version: https://codeload.github.com/tallao-ui/tallao/tar.gz/ab6ca6bf17fde095b2820b1f692eb1fc4ff81837(prosemirror-commands@1.7.2)(prosemirror-dropcursor@1.8.4)(prosemirror-gapcursor@1.4.1)(prosemirror-history@1.5.3)(prosemirror-inputrules@1.7.0)(prosemirror-keymap@1.2.3)(prosemirror-model@1.25.13)(prosemirror-schema-list@1.6.1)(prosemirror-state@1.4.4)(prosemirror-transform@1.13.0)(prosemirror-view@1.44.4)(svelte@5.61.1)
       typescript:
         specifier: ^6.0.0
         version: 6.0.3
@@ -119,6 +119,15 @@ packages:
   '@csstools/css-tokenizer@3.0.4':
     resolution: {integrity: sha512-Vd/9EVDiu6PPJt9yAh6roZP6El1xHrdvIVGjyBsHR0RYwNHgL7FJPyIIW4fANJNG6FtyZfvlRPpFI4ZM/lubvw==}
     engines: {node: '>=18'}
+
+  '@floating-ui/core@1.8.1':
+    resolution: {integrity: sha512-ICELHXRERaMRzWhB8/3NbOyS+2C/bCmb1xblaZnXoI8Uv5L1vRLtw7ZHKKWC3OXstsWfBxQQRYFWnJbE4pR1lA==}
+
+  '@floating-ui/dom@1.8.1':
+    resolution: {integrity: sha512-KNnegGZCJPfvsRRI8EdkX2iV2VLeUgpRg2H7kN4a7YlYLHP1bT3KtN9PDMVdHRbKVSNiZTtyo+fLuVWFJ+RvxQ==}
+
+  '@floating-ui/utils@0.2.13':
+    resolution: {integrity: sha512-5dSoJ3TQsGLtUbvINWs/cpQv8VIzMF7s3axJYsYdhE7D8CFVwT60c3RTEuXZVCmwlIp36dqaeBQ5mvy4c0A2jg==}
 
   '@fontsource-variable/inter-tight@5.3.1':
     resolution: {integrity: sha512-+MF6IfFFDb20tp/oy9Cux6tGv363Li5ctAYrEuSiJHvyTDF18fWzBKRDBfCpo1XYe9qYo3KA3zjJT0q6xP5X9g==}
@@ -718,6 +727,84 @@ packages:
   symbol-tree@3.2.4:
     resolution: {integrity: sha512-9QNk5KwDF+Bvz+PyObkmSYjI5ksVUYtjW7AU22r2NKcfLJcXp96hkDWU3+XndOsUb+AQ9QhfzfCT2O+CNWT5Tw==}
 
+  tallao@https://codeload.github.com/tallao-ui/tallao/tar.gz/ab6ca6bf17fde095b2820b1f692eb1fc4ff81837:
+    resolution: {tarball: https://codeload.github.com/tallao-ui/tallao/tar.gz/ab6ca6bf17fde095b2820b1f692eb1fc4ff81837}
+    version: 0.8.5
+    engines: {node: '>=18'}
+    hasBin: true
+    peerDependencies:
+      '@codemirror/commands': ^6
+      '@codemirror/lang-javascript': ^6
+      '@codemirror/lang-json': ^6
+      '@codemirror/lang-markdown': ^6
+      '@codemirror/language': ^6
+      '@codemirror/state': ^6
+      '@codemirror/view': ^6
+      '@lezer/highlight': ^1
+      axe-core: ^4.10.0
+      leaflet: ^1.9.4
+      playwright-core: '>=1.50.0'
+      prosemirror-commands: ^1
+      prosemirror-dropcursor: ^1
+      prosemirror-gapcursor: ^1
+      prosemirror-history: ^1
+      prosemirror-inputrules: ^1
+      prosemirror-keymap: ^1
+      prosemirror-model: ^1
+      prosemirror-schema-list: ^1
+      prosemirror-state: ^1
+      prosemirror-transform: ^1
+      prosemirror-view: ^1
+      sveaflet: ^0.1.5
+      svelte: ^5.29.0
+    peerDependenciesMeta:
+      '@codemirror/commands':
+        optional: true
+      '@codemirror/lang-javascript':
+        optional: true
+      '@codemirror/lang-json':
+        optional: true
+      '@codemirror/lang-markdown':
+        optional: true
+      '@codemirror/language':
+        optional: true
+      '@codemirror/state':
+        optional: true
+      '@codemirror/view':
+        optional: true
+      '@lezer/highlight':
+        optional: true
+      axe-core:
+        optional: true
+      leaflet:
+        optional: true
+      playwright-core:
+        optional: true
+      prosemirror-commands:
+        optional: true
+      prosemirror-dropcursor:
+        optional: true
+      prosemirror-gapcursor:
+        optional: true
+      prosemirror-history:
+        optional: true
+      prosemirror-inputrules:
+        optional: true
+      prosemirror-keymap:
+        optional: true
+      prosemirror-model:
+        optional: true
+      prosemirror-schema-list:
+        optional: true
+      prosemirror-state:
+        optional: true
+      prosemirror-transform:
+        optional: true
+      prosemirror-view:
+        optional: true
+      sveaflet:
+        optional: true
+
   tinybench@2.9.0:
     resolution: {integrity: sha512-0+DUvqWMValLmha6lr4kD8iAMK1HzV0/aKnCtWb9v9641TnP/MFb7Pc2bxoxQjTXAErryXVgUOfv2YqNllqGeg==}
 
@@ -932,6 +1019,17 @@ snapshots:
       '@csstools/css-tokenizer': 3.0.4
 
   '@csstools/css-tokenizer@3.0.4': {}
+
+  '@floating-ui/core@1.8.1':
+    dependencies:
+      '@floating-ui/utils': 0.2.13
+
+  '@floating-ui/dom@1.8.1':
+    dependencies:
+      '@floating-ui/core': 1.8.1
+      '@floating-ui/utils': 0.2.13
+
+  '@floating-ui/utils@0.2.13': {}
 
   '@fontsource-variable/inter-tight@5.3.1': {}
 
@@ -1479,6 +1577,23 @@ snapshots:
       - '@typescript-eslint/types'
 
   symbol-tree@3.2.4: {}
+
+  tallao@https://codeload.github.com/tallao-ui/tallao/tar.gz/ab6ca6bf17fde095b2820b1f692eb1fc4ff81837(prosemirror-commands@1.7.2)(prosemirror-dropcursor@1.8.4)(prosemirror-gapcursor@1.4.1)(prosemirror-history@1.5.3)(prosemirror-inputrules@1.7.0)(prosemirror-keymap@1.2.3)(prosemirror-model@1.25.13)(prosemirror-schema-list@1.6.1)(prosemirror-state@1.4.4)(prosemirror-transform@1.13.0)(prosemirror-view@1.44.4)(svelte@5.61.1):
+    dependencies:
+      '@floating-ui/dom': 1.8.1
+      svelte: 5.61.1
+    optionalDependencies:
+      prosemirror-commands: 1.7.2
+      prosemirror-dropcursor: 1.8.4
+      prosemirror-gapcursor: 1.4.1
+      prosemirror-history: 1.5.3
+      prosemirror-inputrules: 1.7.0
+      prosemirror-keymap: 1.2.3
+      prosemirror-model: 1.25.13
+      prosemirror-schema-list: 1.6.1
+      prosemirror-state: 1.4.4
+      prosemirror-transform: 1.13.0
+      prosemirror-view: 1.44.4
 
   tinybench@2.9.0: {}
 

@@ -42,8 +42,26 @@ app's origin, so Kitsuden's WebSocket goes through the app's own server
 person's cookie and the visitor's address (`ADDRESS_HEADER`, `XFF_DEPTH` as adapter-node).
 `pnpm dev` and `pnpm preview` do the same through a Vite plugin.
 
-`tallao` is linked from `../tallao-editor` (branch `feat/block-editor`) until `tallao/editor` is
-published; run `pnpm package` there after changing it.
+`tallao` comes from GitHub at a pinned commit (`github:tallao-ui/tallao#<sha>` in
+`package.json`) until a release on npm has `tallao/editor`; it builds its `dist/` on install. To
+try a local tallao, point it at `link:../tallao-editor` and run `pnpm package` there after each
+change.
+
+## Deploy
+
+One image, next to a Kitsuden that has kon-blog (and kon-games for the glossary and patch day):
+
+```bash
+cp .env.example .env        # ORIGIN, KTG_SITES, KITSUDEN_NETWORK
+docker compose up -d --build
+```
+
+- In Kitsuden, add the CMS's origin to `ALLOWED_ORIGINS`, and serve both where the session cookie
+  reaches the CMS: another port of localhost, a path behind one proxy (`KTG_CMS_BASE=/cms`, a build
+  argument), or a subdomain the cookie's domain covers.
+- Each site that offers «Editar en la web» needs `PUBLIC_CMS_ORIGIN` set to the CMS's origin.
+- The image runs `node server.js` as a non-root user with a read-only filesystem; CI builds it and
+  waits for its healthcheck (`.github/workflows/ci.yml`).
 
 ## What it does
 

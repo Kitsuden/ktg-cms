@@ -1,0 +1,102 @@
+name: CI
+
+# Type check, tests, build, a run of the built server in demo mode, and the Docker image (built
+# and started, not pushed).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  app:
+    name: Check, test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The pnpm version comes from package.json's packageManager
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # tallao comes from GitHub at the commit package.json pins, and builds itself on install.
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Type check
+        run: pnpm check
+
+      - name: Tests
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+      - name: Server scripts parse
+        run: |
+          node --check server.js
+          node --check server/realtime-proxy.js
+
+      # With no KITSUDEN_API_URL the server runs the in-memory demo: the page must answer, and the
+      # realtime path must refuse (404) instead of hanging.
+      - name: Smoke test (demo mode)
+        env:
+          PORT: "4430"
+          ORIGIN: http://localhost:4430
+        run: |
+          node server.js > server.log 2>&1 &
+          for i in $(seq 1 30); do curl -fs -o /dev/null http://localhost:4430/ && break; sleep 1; done
+          code=$(curl -s -o /dev/null -w '%{http_code}' -L http://localhost:4430/)
+          echo "/ -> $code"
+          [ "$code" = 200 ] || { cat server.log; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: http://localhost:4430' \
+            -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
+            -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' --max-time 5 \
+            http://localhost:4430/api/realtime)
+          echo "/api/realtime -> $code"
+          [ "$code" = 404 ] || { cat server.log; exit 1; }
+
+  image:
+    name: Docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          push: false
+          tags: ktg-cms:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Start and wait for healthy
+        run: |
+          docker run -d --name cms -p 3000:3000 -e ORIGIN=http://localhost:3000 ktg-cms:ci
+          for i in $(seq 1 40); do
+            state=$(docker inspect -f '{{.State.Health.Status}}' cms)
+            [ "$state" = healthy ] && { echo "healthy after ${i}x3s"; exit 0; }
+            sleep 3
+          done
+          docker logs cms; exit 1
