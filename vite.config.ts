@@ -51,7 +51,7 @@ export default defineConfig(({ mode }) => ({
     }),
   ],
   define: { __KTG_BASE__: JSON.stringify(base) },
-  // tallao comes linked from a working copy (tallao/editor is not on npm yet): one Svelte only.
+  // tallao comes from GitHub (or linked from a working copy) with its own Svelte: one Svelte only.
   resolve: { dedupe: ["svelte"] },
   optimizeDeps: {
     // Imported when the editor mounts; listed so Vite does not discover them late and reload.

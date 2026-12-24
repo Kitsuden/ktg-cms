@@ -13,7 +13,8 @@
  * - `/api/page-builder/block-types` (GET): the core's block types and their declared fields, for
  *   the card forms; `/api/data-sets`, `/api/builder/definitions`, `/api/cardsim/games` (GET): the
  *   lists a card field picks from;
- * - the core's account routes in AUTH_ROUTES, and its first run in SYSTEM_ROUTES.
+ * - the core's account routes in AUTH_ROUTES, and its first run in SYSTEM_ROUTES;
+ * - `/media/*` (GET, HEAD): Kitsuden's files, read only and without the cookie (lib/server/media.ts).
  *
  * Nothing else goes through. It forwards the person's own cookie and holds no credential, so
  * Kitsuden decides every call exactly as it does for the admin (session, role, RLS). Put the
@@ -28,6 +29,8 @@
 
 import { KITSUDEN_API_URL } from "$app/env/private";
 import type { Handle } from "@sveltejs/kit/hooks";
+
+import { isMediaPath, mediaRequestHeaders, mediaResponseHeaders, mediaUpstream } from "#lib/server/media.ts";
 
 type RequestEvent = Parameters<Handle>[0]["event"];
 type Resolve = Parameters<Handle>[0]["resolve"];
@@ -149,11 +152,28 @@ async function forward(event: RequestEvent, path: string, noStore: boolean): Pro
   return new Response(res.body, { status: res.status, headers: out });
 }
 
+/** One of Kitsuden's files: an image of the library or of an article. */
+async function media(event: RequestEvent): Promise<Response> {
+  const { request } = event;
+  if (request.method !== "GET" && request.method !== "HEAD") return problem(405, "Method not allowed");
+  const path = mediaUpstream(event.url.pathname, B);
+  if (!path) return problem(400, "Bad path");
+  if (!KITSUDEN_API_URL) return problem(404, "Not found");
+  let res: Response;
+  try {
+    res = await fetch(new URL(path, KITSUDEN_API_URL), { method: request.method, headers: mediaRequestHeaders(request.headers, visitor(event)), redirect: "manual" });
+  } catch {
+    return problem(502, "Kitsuden did not answer. Is the API up?");
+  }
+  return new Response(request.method === "HEAD" ? null : res.body, { status: res.status, headers: mediaResponseHeaders(res.headers) });
+}
+
 /** The path stays inside its mount: no dot segments, no encoded slashes or backslashes. */
 const BAD_PATH = /(^|\/)\.\.?(\/|$)|%2f|%5c|\\/i;
 
 async function route(event: RequestEvent, resolve: Resolve): Promise<Response> {
   const { pathname } = event.url;
+  if (isMediaPath(pathname, B)) return media(event);
   if (!pathname.startsWith(`${B}/api/`)) return resolve(event);
   const path = pathname.slice(B.length);
   if (BAD_PATH.test(path)) return problem(400, "Bad path");
