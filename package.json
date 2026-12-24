@@ -41,7 +41,7 @@
     "prosemirror-view": "^1.44.4",
     "svelte": "^5.57.1",
     "svelte-check": "^4.3.0",
-    "tallao": "github:tallao-ui/tallao#ab6ca6bf17fde095b2820b1f692eb1fc4ff81837",
+    "tallao": "github:tallao-ui/tallao#986ba1b0ce19eb911e533302efc3f41be26e2a89",
     "typescript": "^6.0.0",
     "vite": "^8.0.12",
     "vitest": "^4.0.0"
