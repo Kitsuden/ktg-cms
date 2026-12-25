@@ -1,0 +1,44 @@
+# KTG Web CMS alone, next to a Kitsuden you already run (with kon-blog, and kon-games for the
+# glossary and patch day).
+#
+# The CMS joins Kitsuden's Docker network and forwards kon-blog's routes and the realtime socket
+# to its API with the person's own session. It holds no key. Start Kitsuden first, then:
+#
+#   cp .env.example .env        # set ORIGIN, KTG_SITES and KITSUDEN_NETWORK
+#   docker compose up -d --build
+#
+# In Kitsuden, add the CMS's origin to ALLOWED_ORIGINS, and serve both where the session cookie
+# reaches the CMS: another port of localhost, a path behind one proxy (KTG_CMS_BASE=/cms), or a
+# subdomain the cookie's domain covers. Each site that offers «Editar en la web» needs
+# PUBLIC_CMS_ORIGIN set to this origin.
+
+services:
+  ktg_cms:
+    build:
+      context: .
+      args:
+        # The path it is served under behind your proxy ("" at the root of its own host).
+        KTG_CMS_BASE: ${KTG_CMS_BASE:-}
+    image: kitsuden/ktg-cms:local
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      KITSUDEN_API_URL: ${KITSUDEN_API_URL:-http://kitsuden_api:3000}
+      KTG_SITES: ${KTG_SITES:-}
+      ORIGIN: ${ORIGIN:-http://localhost:4430}
+      # The visitor's address behind a proxy (see .env.example); empty reads the socket.
+      ADDRESS_HEADER: ${ADDRESS_HEADER:-}
+      XFF_DEPTH: ${XFF_DEPTH:-1}
+    ports:
+      - "127.0.0.1:${KTG_CMS_PORT:-4430}:3000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 192m
+    networks: [kitsuden]
+
+networks:
+  kitsuden:
+    external: true
+    # The network of your Kitsuden stack (`docker network ls`).
+    name: ${KITSUDEN_NETWORK:-kitsuden_net_prod}

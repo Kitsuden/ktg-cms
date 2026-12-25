@@ -4,7 +4,8 @@
  */
 import { plainText, type EditorDoc } from "tallao/editor";
 
-import { CARD_BY_KIND, HINT_KIND, missingFields } from "./cards.ts";
+import type { BlockTypeSpec } from "../api/types.ts";
+import { CARD_BY_KIND, cardDef, HINT_KIND, missingFields } from "./cards.ts";
 import { wordsOf } from "./blocks.ts";
 
 export interface Check {
@@ -26,6 +27,8 @@ export interface CheckInput {
   /** kon-blog 2.4.0: who can read it, and whether it goes by email. Absent on an older kon-blog. */
   access?: "public" | "members" | "paid";
   emailMode?: "web_and_email" | "email_only" | "none" | null;
+  /** The block types the core declares (V2): what a card needs comes from there when it does. */
+  specs?: ReadonlyMap<string, BlockTypeSpec>;
 }
 
 export function checks(input: CheckInput): Check[] {
@@ -40,11 +43,13 @@ export function checks(input: CheckInput): Check[] {
   for (const c of cards) {
     const kind = String(c.kind ?? "");
     if (kind === HINT_KIND) continue;
-    const def = CARD_BY_KIND.get(kind);
+    const spec = input.specs?.get(kind) ?? null;
+    const def = cardDef(kind, spec);
     if (!def) continue;
-    const lacks = missingFields(kind, c.data);
+    const lacks = missingFields(kind, c.data, spec);
     if (lacks.length) out.push({ level: "warning", text: `La tarjeta «${def.label}» está incompleta: falta ${lacks.join(", ").toLowerCase()}. El sitio la mostrará vacía.` });
-    if (!input.offered.has(kind) || input.warned.has(String(c.id ?? ""))) {
+    // A type only the core declares: the CMS does not know whether the site draws it, the save says.
+    if ((CARD_BY_KIND.has(kind) && !input.offered.has(kind)) || input.warned.has(String(c.id ?? ""))) {
       out.push({
         level: "warning",
         text: def.newType

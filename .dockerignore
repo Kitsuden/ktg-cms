@@ -1,0 +1,9 @@
+node_modules
+.svelte-kit
+build
+test-results
+.env
+.env.*
+Dockerfile
+.dockerignore
+.git

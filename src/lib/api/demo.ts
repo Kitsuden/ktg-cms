@@ -5,8 +5,12 @@
  * autosaves marked `stale`, revisions on every text change, and the review states.
  */
 import type { CmsApi, ListQuery } from "./client.ts";
+import { DEMO_BLOCK_TYPES } from "./demo-block-types.ts";
 import type {
   Autosave,
+  AutosaveSnapshot,
+  PendingVersion,
+  GlossaryEntry,
   CalendarEntry,
   ContentBlock,
   LockState,
@@ -16,6 +20,10 @@ import type {
   PostInput,
   PostRow,
   PostSummary,
+  Release,
+  ReleaseItem,
+  ReleaseKind,
+  ReleaseWithItems,
   ReviewState,
   Revision,
   Session,
@@ -30,10 +38,21 @@ interface DemoPost extends Post {
   translatedFromAt: string | null;
 }
 
+/** A release of the demo, with what each change recorded to be put back. */
+interface DemoRelease extends ReleaseWithItems {
+  snapshots: Record<string, unknown>;
+}
+
 interface Store {
+  /** Absent in a copy saved before «Día de parche»: filled from the seed on load. */
+  releases?: DemoRelease[];
   posts: DemoPost[];
   revisions: (Revision & { postId: string })[];
   autosaves: Record<string, Autosave>;
+  /** Absent in a copy saved before kon-blog 2.7.0: starts empty. */
+  pending?: Record<string, PendingVersion>;
+  /** Each game's glossary (kon-games 2.6.0); absent in an older copy: the seed's. */
+  glossaries?: Record<string, GlossaryEntry[]>;
   notes: Record<string, Note[]>;
   media: MediaItem[];
   session: Session | null;
@@ -45,6 +64,8 @@ const KEY = "ktg-cms-demo";
 /** Bumped when the stored shape changes: an older copy starts over from the seed. */
 const VERSION = 2;
 const ME = { id: "demo-editor", name: "Editora de prueba" };
+/** Who else has the article open in the demo. */
+const DEMO_COLLEAGUE = { id: "demo-colleague", name: "Marta Ortega", image: null };
 const day = 86_400_000;
 const iso = (t: number) => new Date(t).toISOString();
 
@@ -140,7 +161,11 @@ function seed(): Store {
       status: "draft",
       reviewState: "requested",
       plannedAt: iso(now + 2 * day),
-      blocks: [rt("t1", 0, "<h2>Piso 1</h2><p>Lleva un sanador.</p><details><summary>Truco</summary><p>Salta la primera ola.</p></details>", "html")],
+      blocks: [
+        rt("t1", 0, "<h2>Piso 1</h2><p>Lleva un sanador.</p><details><summary>Truco</summary><p>Salta la primera ola.</p></details>", "html"),
+        // A type this editor has no form of its own for: the form comes from the core's declaration.
+        { id: "c1", type: "stat-compare", order: 1, data: { datasetId: "", title: "Soportes frente a frente", note: "" } },
+      ],
       updatedAt: iso(now - 1 * day),
     }),
     base({
@@ -185,6 +210,37 @@ function seed(): Store {
   };
 }
 
+/** The demo's patch day: Wuthering Waves 2.4 on Valhalla, with a guide and the game's patch. */
+function seedReleases(): DemoRelease[] {
+  const now = Date.now();
+  const id = "77777777-7777-4777-8777-777777777777";
+  return [
+    {
+      id,
+      name: "Wuthering Waves 2.4",
+      description: "La guía de la Torre y el parche del juego salen a la vez.",
+      site: "valhalla",
+      game: "wuthering-waves",
+      patch: "2.4",
+      status: "draft",
+      scheduledAt: null,
+      publishedAt: null,
+      revertedAt: null,
+      error: null,
+      failedItemId: null,
+      createdBy: ME.id,
+      publishedBy: null,
+      createdAt: iso(now - day),
+      updatedAt: iso(now - day),
+      items: [
+        { id: "77777777-0000-4000-8000-000000000001", kind: "blog:post", ref: "33333333-3333-4333-8333-333333333333", action: "publish", payload: {}, title: "Guía de la Torre del Abismo", position: 0, appliedAt: null },
+        { id: "77777777-0000-4000-8000-000000000002", kind: "games:patch", ref: "g-wuwa", action: "set-patch", payload: { version: "2.4" }, title: "Wuthering Waves → 2.4", position: 1, appliedAt: null },
+      ],
+      snapshots: {},
+    },
+  ];
+}
+
 function load(): Store {
   try {
     const raw = localStorage.getItem(KEY);
@@ -202,6 +258,16 @@ function load(): Store {
 
 const wait = (ms = 120) => new Promise((r) => setTimeout(r, ms));
 
+/** Wuthering Waves comes with a glossary, so the screen and the AI have something to show. */
+const DEMO_GLOSSARIES: Record<string, GlossaryEntry[]> = {
+  "g-wuwa": [
+    { term: "Rover", keep: true, note: "El protagonista: no se traduce." },
+    { term: "Echo", translations: { es: "Eco", pt: "Eco" } },
+    { term: "Resonator", translations: { es: "Resonador", pt: "Ressonador" } },
+    { term: "Tacet Discord", translations: { es: "Discordia Tácita" } },
+  ],
+};
+
 const DEMO_GAMES = [
   { id: "g-wuwa", title: "Wuthering Waves", slug: "wuthering-waves", currentPatch: "2.3" },
   { id: "g-hsr", title: "Honkai: Star Rail", slug: "honkai-star-rail", currentPatch: "3.4" },
@@ -211,6 +277,11 @@ const DEMO_GAMES = [
 
 export function demoApi(siteOfQuery: (q: Record<string, string>) => string): CmsApi {
   const db = load();
+  /** What kon-games stores: an empty glossary is null. */
+  const glossaryOfDemo = (id: string): GlossaryEntry[] | null => {
+    const list = (db.glossaries ?? DEMO_GLOSSARIES)[id];
+    return list?.length ? structuredClone(list) : null;
+  };
   /**
    * What reaches the API is JSON. The app hands the demo live Svelte state, which structuredClone
    * cannot copy: a save went through and then threw, so the next one looked like a conflict.
@@ -263,6 +334,14 @@ export function demoApi(siteOfQuery: (q: Record<string, string>) => string): Cms
     publishedAt: p.publishedAt,
     updatedAt: p.updatedAt,
   });
+  /** kon-blog's `block-keys.ts`: a block saved with a 0.8 key the 0.9 contract renamed is refused. */
+  const refuseOldKeys = (blocks: unknown) => {
+    for (const b of Array.isArray(blocks) ? (blocks as { id?: string; type?: string; data?: Record<string, unknown> }[]) : []) {
+      if (b?.type !== "deck" || !b.data) continue;
+      const old = ["titulo", "nota"].filter((k) => k in b.data!);
+      if (old.length) throw new ApiError(422, `Block ${b.id} (deck) uses 0.8 keys: ${old.join(", ")}. Use title and note.`, { blockId: b.id });
+    }
+  };
   const warnings = (p: Post) => {
     const known = new Set(["richtext", "tier-list", "deck", "embed", "image-gallery", "callout", "character-builder", "game-map", "smart-grid", "streamer-widget", "comparison-slider", "divider", "paywall"]);
     const unknown = new Map<string, string[]>();
@@ -274,7 +353,137 @@ export function demoApi(siteOfQuery: (q: Record<string, string>) => string): Cms
       message: `The shared renderer does not draw «${type}» blocks`,
     }));
   };
+  /** A draft copy of `p` in `locale`, in its translation group (kon-blog create-translation). */
+  const translationOf = (p: DemoPost, locale: string): DemoPost => {
+    if (p.locale === locale) throw new ApiError(400, `The post is already in «${locale}»`);
+    const group = p.translationGroupId ?? uuid();
+    p.translationGroupId = group;
+    if (db.posts.some((x) => x.translationGroupId === group && x.locale === locale)) throw new ApiError(409, "That language already has a version");
+    const copy: DemoPost = {
+      ...structuredClone(p),
+      id: uuid(),
+      slug: `${p.slug}-${locale}`,
+      locale,
+      status: "draft",
+      publishedAt: null,
+      reviewState: "none",
+      translatedFromId: p.id,
+      translatedFromAt: p.updatedAt,
+      createdAt: iso(Date.now()),
+      updatedAt: iso(Date.now()),
+    };
+    db.posts.push(copy);
+    return copy;
+  };
   const lock: Record<string, { by: string; name: string; until: number }> = {};
+
+  db.releases ??= seedReleases();
+  db.pending ??= {};
+  const pending = db.pending;
+  /** The editorial fields of a snapshot, as kon-blog's `pendingFields` writes them on the post. */
+  const fieldsOf = (snap: AutosaveSnapshot): Partial<DemoPost> => {
+    const { baseUpdatedAt: _b, ...fields } = wire(snap);
+    if (!fields.title) delete fields.title;
+    return fields as Partial<DemoPost>;
+  };
+  const releases = db.releases;
+  const KINDS: ReleaseKind[] = [
+    { kind: "blocks:page", label: "Page-builder page", actions: ["publish", "unpublish"] },
+    { kind: "blog:post", label: "Blog post", actions: ["publish", "unpublish", "apply-pending"] },
+    { kind: "games:patch", label: "Game patch (currentPatch)", actions: ["set-patch"] },
+  ];
+  const EDITABLE = new Set(["draft", "scheduled", "failed"]);
+  const findRelease = (id: string) => {
+    const r = releases.find((x) => x.id === id);
+    if (!r) throw new ApiError(404, "Release not found");
+    return r;
+  };
+  const editable = (id: string) => {
+    const r = findRelease(id);
+    if (!EDITABLE.has(r.status)) throw new ApiError(409, `The release is ${r.status}: it no longer takes changes`);
+    return r;
+  };
+  const releaseOut = (r: DemoRelease): Release => {
+    const { items: _i, snapshots: _s, ...rest } = r;
+    return wire(rest);
+  };
+  const withItems = (r: DemoRelease): ReleaseWithItems => {
+    const { snapshots: _s, ...rest } = r;
+    return wire(rest);
+  };
+  const describeItem = (kind: string, ref: string, payload: Record<string, unknown>): string | null => {
+    if (kind === "blog:post") return db.posts.find((p) => p.id === ref)?.title ?? null;
+    if (kind === "games:patch") {
+      const g = DEMO_GAMES.find((x) => x.id === ref || x.slug === ref);
+      return g ? `${g.title} → ${String(payload.version ?? "")}` : null;
+    }
+    return null;
+  };
+  /**
+   * Applies every change or none, as the core's transaction does: each change is tried on copies
+   * first, and only when all of them went through are they written.
+   */
+  const publishNow = (r: DemoRelease, by: string | null) => {
+    const writes: (() => void)[] = [];
+    const snapshots: Record<string, unknown> = {};
+    for (const item of [...r.items].sort((a, b) => a.position - b.position)) {
+      const fail = (error: string) => {
+        r.status = "failed";
+        r.error = error;
+        r.failedItemId = item.id;
+        r.updatedAt = iso(Date.now());
+        save();
+        throw new ApiError(409, error, { error, release: releaseOut(r) });
+      };
+      if (item.kind === "blog:post" && item.action === "apply-pending") {
+        const post = db.posts.find((p) => p.id === item.ref);
+        if (!post) fail(`Post ${item.ref} no longer exists`);
+        const waiting = pending[item.ref];
+        if (!waiting) fail(`Post ${item.ref} has no pending version to apply`);
+        const { title, excerpt, metaTitle, metaDescription, blocks, layout } = post!;
+        snapshots[item.id] = { fields: wire({ title, excerpt, metaTitle, metaDescription, blocks, layout }), pending: wire(waiting) };
+        writes.push(() => {
+          Object.assign(post!, fieldsOf(waiting!.snapshot), { updatedAt: iso(Date.now()) });
+          revise(post!);
+          delete pending[item.ref];
+        });
+      } else if (item.kind === "blog:post") {
+        const post = db.posts.find((p) => p.id === item.ref);
+        if (!post) fail(`Post ${item.ref} no longer exists`);
+        snapshots[item.id] = { status: post!.status, publishedAt: post!.publishedAt };
+        writes.push(() => {
+          post!.status = item.action === "publish" ? "published" : "draft";
+          post!.publishedAt = item.action === "publish" ? (post!.publishedAt ?? iso(Date.now())) : post!.publishedAt;
+          post!.updatedAt = iso(Date.now());
+        });
+      } else if (item.kind === "games:patch") {
+        const game = DEMO_GAMES.find((g) => g.id === item.ref || g.slug === item.ref);
+        if (!game) fail(`Game ${item.ref} no longer exists`);
+        snapshots[item.id] = { currentPatch: game!.currentPatch };
+        writes.push(() => {
+          game!.currentPatch = String(item.payload.version ?? "");
+        });
+      } else {
+        fail(`No loaded kon takes "${item.kind}" in a release`);
+      }
+    }
+    for (const w of writes) w();
+    const at = iso(Date.now());
+    for (const item of r.items) item.appliedAt = at;
+    Object.assign(r, { status: "published", publishedAt: at, publishedBy: by, error: null, failedItemId: null, snapshots, updatedAt: at });
+    save();
+  };
+  /** The minute tick of the core: a scheduled release whose time came is published. */
+  const tick = () => {
+    for (const r of releases) {
+      if (r.status !== "scheduled" || !r.scheduledAt || r.scheduledAt > iso(Date.now())) continue;
+      try {
+        publishNow(r, null);
+      } catch {
+        // Left `failed`, with the reason.
+      }
+    }
+  };
 
   return {
     live: false,
@@ -328,6 +537,7 @@ export function demoApi(siteOfQuery: (q: Record<string, string>) => string): Cms
     async createPost(input: PostInput, siteId?: string) {
       await wait();
       const body = wire(input);
+      refuseOldKeys(body.blocks);
       const now = iso(Date.now());
       const p: DemoPost = {
         id: uuid(),
@@ -379,6 +589,7 @@ export function demoApi(siteOfQuery: (q: Record<string, string>) => string): Cms
       if (body.expectedUpdatedAt && p.updatedAt && new Date(p.updatedAt).getTime() !== new Date(body.expectedUpdatedAt).getTime()) {
         throw new ApiError(409, "Someone saved this post after you opened it.", { error: "Conflict", currentUpdatedAt: p.updatedAt });
       }
+      refuseOldKeys(body.blocks);
       const before = textOf(p);
       const { expectedUpdatedAt: _e, ...rest } = body;
       Object.assign(p, rest);
@@ -432,6 +643,23 @@ export function demoApi(siteOfQuery: (q: Record<string, string>) => string): Cms
       delete db.autosaves[id];
       save();
     },
+    async getPending(id) {
+      await wait(60);
+      const v = pending[id];
+      if (!v) return null;
+      const p = find(id);
+      return { ...wire(v), stale: !!v.postUpdatedAt && v.postUpdatedAt !== p.updatedAt };
+    },
+    async savePending(id, snapshot) {
+      await wait(80);
+      const p = find(id);
+      pending[id] = { id: uuid(), snapshot: wire(snapshot), savedBy: ME.id, writer: { id: ME.id, name: ME.name, image: null }, savedAt: iso(Date.now()), postUpdatedAt: p.updatedAt, stale: false };
+      save();
+    },
+    async discardPending(id) {
+      delete pending[id];
+      save();
+    },
     async listRevisions(id) {
       await wait();
       return db.revisions.filter((r) => r.postId === id).map(({ snapshot: _s, postId: _p, ...r }) => r);
@@ -451,11 +679,11 @@ export function demoApi(siteOfQuery: (q: Record<string, string>) => string): Cms
       save();
       return out(p);
     },
-    async createPreviewLink(id) {
+    async createPreviewLink(id, options) {
       await wait();
       find(id);
       const token = Array.from({ length: 43 }, () => "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"[Math.floor(Math.random() * 64)]).join("");
-      return { token, path: `/api/blog/preview/${token}`, expiresAt: iso(Date.now() + 72 * 3_600_000) };
+      return { token, path: `/api/blog/preview/${token}`, expiresAt: iso(Date.now() + 72 * 3_600_000), unsaved: options?.unsaved === true };
     },
     async translations(id, locales) {
       await wait();
@@ -481,25 +709,7 @@ export function demoApi(siteOfQuery: (q: Record<string, string>) => string): Cms
     },
     async createTranslation(id, locale) {
       await wait();
-      const p = find(id);
-      if (p.locale === locale) throw new ApiError(400, `The post is already in «${locale}»`);
-      const group = p.translationGroupId ?? uuid();
-      p.translationGroupId = group;
-      if (db.posts.some((x) => x.translationGroupId === group && x.locale === locale)) throw new ApiError(409, "That language already has a version");
-      const copy: DemoPost = {
-        ...structuredClone(p),
-        id: uuid(),
-        slug: `${p.slug}-${locale}`,
-        locale,
-        status: "draft",
-        publishedAt: null,
-        reviewState: "none",
-        translatedFromId: p.id,
-        translatedFromAt: p.updatedAt,
-        createdAt: iso(Date.now()),
-        updatedAt: iso(Date.now()),
-      };
-      db.posts.push(copy);
+      const copy = translationOf(find(id), locale);
       save();
       return out(copy);
     },
@@ -558,6 +768,14 @@ export function demoApi(siteOfQuery: (q: Record<string, string>) => string): Cms
     async deleteNote(id, noteId) {
       db.notes[id] = (db.notes[id] ?? []).filter((x) => x.id !== noteId);
       save();
+    },
+    // A teammate opens the same article a moment later, so the demo shows what presence looks like.
+    watchPresence(_id, listener) {
+      listener({ status: "connecting", people: [] });
+      const me = { id: ME.id, name: ME.name };
+      const join = setTimeout(() => listener({ status: "live", people: [me, DEMO_COLLEAGUE] }), 1200);
+      listener({ status: "live", people: [me] });
+      return () => clearTimeout(join);
     },
     async requestReview(id) {
       find(id).reviewState = "requested";
@@ -625,13 +843,22 @@ export function demoApi(siteOfQuery: (q: Record<string, string>) => string): Cms
     async games(search) {
       await wait(80);
       const s = search.toLowerCase();
-      return DEMO_GAMES.filter((g) => g.title.toLowerCase().includes(s));
+      return DEMO_GAMES.filter((g) => g.title.toLowerCase().includes(s)).map((g) => ({ ...g, glossary: glossaryOfDemo(g.id) }));
     },
     async game(id) {
       await wait(80);
       const g = DEMO_GAMES.find((x) => x.id === id);
       if (!g) throw new ApiError(404, "Game not found");
-      return g;
+      return { ...g, glossary: glossaryOfDemo(g.id) };
+    },
+    async saveGlossary(id, glossary) {
+      await wait(300);
+      const g = DEMO_GAMES.find((x) => x.id === id);
+      if (!g) throw new ApiError(404, "Game not found");
+      if (glossary && glossary.length > 300) throw new ApiError(422, "A glossary has at most 300 terms");
+      db.glossaries = { ...(db.glossaries ?? structuredClone(DEMO_GLOSSARIES)), [id]: wire(glossary ?? []) };
+      save();
+      return { ...g, glossary: glossaryOfDemo(id) };
     },
     async tiers() {
       await wait(80);
@@ -651,6 +878,28 @@ export function demoApi(siteOfQuery: (q: Record<string, string>) => string): Cms
       await wait(300);
       find(id);
     },
+    async blockTypes() {
+      await wait(60);
+      return structuredClone(DEMO_BLOCK_TYPES);
+    },
+    /** The demo's lists: tier lists, games and two data sets; any other list is not here. */
+    async remoteOptions(source) {
+      await wait(120);
+      const rows: Record<string, Record<string, unknown>[]> = {
+        "/tierlist/templates": [
+          { slug: "meta-2-1", title: "Meta del parche 2.1" },
+          { slug: "soportes-2-1", title: "Mejores soportes 2.1" },
+        ],
+        "/games": DEMO_GAMES.map((g) => ({ slug: g.slug, title: g.title })),
+        "/data-sets": [
+          { id: "ds-wuwa-resonators", name: "Resonadores de Wuthering Waves" },
+          { id: "ds-hsr-characters", name: "Personajes de Honkai: Star Rail" },
+        ],
+      };
+      const list = rows[source.endpoint];
+      if (!list) throw new ApiError(404, "Not found");
+      return list.map((r) => ({ value: String(r[source.valueKey]), label: String(r[source.labelKey] ?? r[source.valueKey]) }));
+    },
     async tierLists() {
       await wait(80);
       return [
@@ -662,6 +911,183 @@ export function demoApi(siteOfQuery: (q: Record<string, string>) => string): Cms
     async maps() {
       await wait(80);
       return [];
+    },
+
+    async aiStatus() {
+      await wait(60);
+      return { ready: true, engine: true, callsLeftToday: 187 };
+    },
+    /** The demo has no model: the «translation» is the same text, marked, as a draft or an autosave. */
+    async translateWithAi(id, locale) {
+      await wait(1400);
+      const p = find(id);
+      if (p.locale === locale) throw new ApiError(400, `The post is already in «${locale}»`, { field: "locale" });
+      const group = p.translationGroupId;
+      const existing = group ? db.posts.find((x) => x.translationGroupId === group && x.locale === locale) : undefined;
+      const mark = `[${locale.toUpperCase()}] `;
+      if (existing) {
+        if (existing.translatedFromId !== p.id) throw new ApiError(409, "That translation was made from another post", { existingId: existing.id });
+        if (db.autosaves[existing.id]) throw new ApiError(409, "You already have unsaved work in that version: save or discard it first");
+        db.autosaves[existing.id] = {
+          id: uuid(),
+          snapshot: wire({ title: mark + p.title, excerpt: p.excerpt, metaTitle: p.metaTitle, metaDescription: p.metaDescription, blocks: p.blocks ?? [], layout: (p.layout ?? undefined) as AutosaveSnapshot["layout"], baseUpdatedAt: existing.updatedAt ?? undefined }),
+          savedAt: iso(Date.now()),
+          postUpdatedAt: existing.updatedAt,
+          stale: false,
+        };
+        save();
+        return { kind: "autosave", postId: existing.id };
+      }
+      const made = translationOf(p, locale);
+      made.title = mark + p.title;
+      save();
+      return { kind: "draft", postId: made.id };
+    },
+
+    /** The demo has no model: rewrites mark the text, suggestions come from the title. */
+    async assist({ task, text, title }) {
+      await wait(900);
+      if (!text.trim()) throw new ApiError(400, "Send the text to work on");
+      const base = (title || text).replace(/\s+/g, " ").trim();
+      const clip = (t: string, max: number) => (t.length <= max ? t : t.slice(0, t.lastIndexOf(" ", max) > max * 0.6 ? t.lastIndexOf(" ", max) : max).trimEnd());
+      const words = text.split(/\s+/);
+      switch (task) {
+        case "shorten":
+          return { task, result: words.slice(0, Math.max(8, Math.ceil(words.length / 2))).join(" "), suggestions: [], glossaryTerms: 0 };
+        case "lengthen":
+          return { task, result: `${text}\n\n(En la demo no hay modelo: aquí iría el mismo texto desarrollado.)`, suggestions: [], glossaryTerms: 0 };
+        case "proofread":
+          return { task, result: text.replace(/\s+([,.;:])/g, "$1").replace(/ {2,}/g, " "), suggestions: [], glossaryTerms: 0 };
+        case "seo-title":
+          return { task, result: null, suggestions: [clip(base, 60), clip(`${base}: guía`, 60), clip(`Cómo ${base.charAt(0).toLowerCase()}${base.slice(1)}`, 60)], glossaryTerms: 0 };
+        case "excerpt":
+          return { task, result: null, suggestions: [clip(text.replace(/\s+/g, " "), 300), clip(`Todo sobre ${base}.`, 300)], glossaryTerms: 0 };
+        default:
+          return { task, result: null, suggestions: [clip(`${base}. ${text.replace(/\s+/g, " ")}`, 160), clip(`Lee ${base} y prepárate para el parche.`, 160)], glossaryTerms: 0 };
+      }
+    },
+
+    async releaseKinds() {
+      await wait(60);
+      return wire(KINDS);
+    },
+    async releases(q) {
+      await wait();
+      tick();
+      return releases
+        .filter((r) => (!q.site || r.site === q.site) && (!q.status || r.status === q.status) && (!q.game || r.game === q.game))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .map(releaseOut);
+    },
+    async release(id) {
+      await wait();
+      tick();
+      return withItems(findRelease(id));
+    },
+    async createRelease(fields) {
+      await wait();
+      const at = iso(Date.now());
+      const r: DemoRelease = {
+        id: uuid(),
+        name: fields.name,
+        description: fields.description ?? null,
+        site: fields.site ?? null,
+        game: fields.game ?? null,
+        patch: fields.patch ?? null,
+        status: fields.scheduledAt ? "scheduled" : "draft",
+        scheduledAt: fields.scheduledAt ?? null,
+        publishedAt: null,
+        revertedAt: null,
+        error: null,
+        failedItemId: null,
+        createdBy: ME.id,
+        publishedBy: null,
+        createdAt: at,
+        updatedAt: at,
+        items: [],
+        snapshots: {},
+      };
+      releases.push(r);
+      save();
+      return releaseOut(r);
+    },
+    async updateRelease(id, fields) {
+      await wait();
+      const r = editable(id);
+      if (fields.name !== undefined) r.name = fields.name;
+      if (fields.description !== undefined) r.description = fields.description;
+      if (fields.site !== undefined) r.site = fields.site;
+      if (fields.game !== undefined) r.game = fields.game;
+      if (fields.patch !== undefined) r.patch = fields.patch;
+      if (fields.scheduledAt !== undefined) {
+        r.scheduledAt = fields.scheduledAt;
+        r.status = fields.scheduledAt ? "scheduled" : "draft";
+      }
+      r.updatedAt = iso(Date.now());
+      save();
+      return releaseOut(r);
+    },
+    async deleteRelease(id) {
+      await wait();
+      editable(id);
+      releases.splice(releases.findIndex((r) => r.id === id), 1);
+      save();
+    },
+    async addReleaseItem(id, input) {
+      await wait();
+      const r = editable(id);
+      const kind = KINDS.find((k) => k.kind === input.kind);
+      if (!kind) throw new ApiError(422, `No loaded kon takes "${input.kind}" in a release`);
+      if (!kind.actions.includes(input.action)) throw new ApiError(422, `${input.kind} takes ${kind.actions.join(", ")}`);
+      const payload = input.payload ?? {};
+      const title = describeItem(input.kind, input.ref, payload);
+      if (!title) throw new ApiError(404, `${input.kind} "${input.ref}" not found`);
+      if (input.action === "apply-pending" && !pending[input.ref]) throw new ApiError(409, `Post ${input.ref} has no pending version to apply`);
+      if (r.items.some((i) => i.kind === input.kind && i.ref === input.ref)) throw new ApiError(409, `${input.kind} "${input.ref}" is already in this release`);
+      const item: ReleaseItem = { id: uuid(), kind: input.kind, ref: input.ref, action: input.action, payload, title, position: r.items.length, appliedAt: null };
+      r.items.push(item);
+      r.updatedAt = iso(Date.now());
+      save();
+      return wire(item);
+    },
+    async removeReleaseItem(id, itemId) {
+      await wait();
+      const r = editable(id);
+      const at = r.items.findIndex((i) => i.id === itemId);
+      if (at < 0) throw new ApiError(404, "Item not found");
+      r.items.splice(at, 1);
+      save();
+    },
+    async publishRelease(id) {
+      await wait(500);
+      const r = findRelease(id);
+      if (!EDITABLE.has(r.status)) throw new ApiError(409, `The release is ${r.status}: it cannot be published`);
+      publishNow(r, ME.id);
+      return releaseOut(r);
+    },
+    async revertRelease(id) {
+      await wait(500);
+      const r = findRelease(id);
+      if (r.status !== "published") throw new ApiError(409, `The release is ${r.status}: only a published one reverts`);
+      for (const item of [...r.items].sort((a, b) => b.position - a.position)) {
+        const before = r.snapshots[item.id] as Record<string, unknown> | undefined;
+        if (!before) continue;
+        if (item.kind === "blog:post" && item.action === "apply-pending") {
+          const post = db.posts.find((p) => p.id === item.ref);
+          if (post) Object.assign(post, before.fields as Partial<DemoPost>, { updatedAt: iso(Date.now()) });
+          pending[item.ref] ??= before.pending as PendingVersion;
+        } else if (item.kind === "blog:post") {
+          const post = db.posts.find((p) => p.id === item.ref);
+          if (post) Object.assign(post, { status: before.status, publishedAt: before.publishedAt, updatedAt: iso(Date.now()) });
+        } else if (item.kind === "games:patch") {
+          const game = DEMO_GAMES.find((g) => g.id === item.ref || g.slug === item.ref);
+          if (game) game.currentPatch = (before.currentPatch as string | null) ?? null;
+        }
+      }
+      const at = iso(Date.now());
+      Object.assign(r, { status: "reverted", revertedAt: at, updatedAt: at });
+      save();
+      return releaseOut(r);
     },
   };
 }

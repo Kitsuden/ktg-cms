@@ -1,17 +1,21 @@
 <!--
   The body of one card in the editor (BlockEditor's `card` snippet): a one-line summary, what it
-  still lacks, how the site will show it, and its form. Field keys are the site renderer's own
-  (cards.ts). A card of a kind this app does not know is shown and kept as it is.
+  still lacks, how the site will show it, and its form. The form is the core's declaration of the
+  type when it serves one (V2, core #114), else the fields in cards.ts. A card of a kind neither
+  knows is shown and kept as it is. JSON fields go under «Datos avanzados» and are written only
+  when they parse.
 -->
 <script lang="ts">
-  import { Alert, Badge, Button, Checkbox, Field, Input, NumberInput, Select, Textarea } from "tallao";
+  import { Alert, Badge, Button, Checkbox, Combobox, Field, Input, NumberInput, Select, Textarea } from "tallao";
   import type { CardSnippetProps } from "tallao/editor";
 
-  import type { MediaItem, PickItem } from "#lib/api/types.ts";
+  import type { MediaItem, PickItem, RemoteOption } from "#lib/api/types.ts";
 
   import { useCms } from "./app.svelte.ts";
-  import { CARD_BY_KIND, HINT_KIND, missingFields, type CardField } from "./cards.ts";
+  import { blockSpecs, loadBlockSpecs, remoteOptions, specOf } from "./block-specs.svelte.ts";
+  import { CARD_BY_KIND, cardDef, HINT_KIND, missingFields, normalized, type CardField } from "./cards.ts";
   import MediaPicker from "./MediaPicker.svelte";
+  import { cardToOpen } from "./reveal.svelte.ts";
 
   let {
     card,
@@ -26,16 +30,65 @@
   } = $props();
 
   const cms = useCms();
-  const def = $derived(CARD_BY_KIND.get(card.kind));
-  const data = $derived((card.data ?? {}) as Record<string, unknown>);
-  const missing = $derived(missingFields(card.kind, card.data));
+  loadBlockSpecs(cms.api);
+  const spec = $derived(blockSpecs.loaded ? specOf(card.kind) : null);
+  const def = $derived(cardDef(card.kind, spec));
+  // The 0.8 keys an older editor wrote (deck `titulo`, `nota`) show, and save, under their 0.9 names.
+  const data = $derived(normalized(card.kind, card.data));
+  const missing = $derived(missingFields(card.kind, card.data, spec));
+  const plainFields = $derived(def?.fields.filter((f) => f.kind !== "json") ?? []);
+  const jsonFields = $derived(def?.fields.filter((f) => f.kind === "json") ?? []);
   // A new card opens with its form; a filled one shows its summary until «Editar».
   // svelte-ignore state_referenced_locally
   let editing = $state(missingFields(card.kind, card.data).length > 0);
+  // «Editar en la web»: a click on this card in the site's preview opens its form.
+  $effect(() => {
+    if (cardToOpen.n && card.id && cardToOpen.id === card.id && card.editable) editing = true;
+  });
   let picking = $state<CardField | null>(null);
 
   function set(key: string, value: unknown) {
     card.update({ ...data, [key]: value });
+  }
+
+  // The lists of the `remote` fields (another kon's rows), read once per list.
+  let remote = $state<Record<string, RemoteOption[] | "error">>({});
+  $effect(() => {
+    if (!editing || !def) return;
+    for (const f of def.fields) {
+      if (f.kind !== "remote" || !f.source || remote[f.key]) continue;
+      const key = f.key;
+      remoteOptions(cms.api, f.source).then(
+        (list) => (remote[key] = list),
+        () => (remote[key] = "error"),
+      );
+    }
+  });
+
+  // A game of kon-games, searched by name (GET /api/games?search=).
+  async function findGames(query: string) {
+    const games = await cms.api.games(query);
+    return games.map((g) => ({ value: g.slug, label: g.title }));
+  }
+
+  // JSON fields: the text being typed, kept until it parses.
+  let jsonText = $state<Record<string, string>>({});
+  let jsonError = $state<Record<string, string>>({});
+  const asJson = (v: unknown) => (v === undefined || v === null || v === "" ? "" : JSON.stringify(v, null, 2));
+  function typeJson(key: string, text: string) {
+    jsonText[key] = text;
+    if (!text.trim()) {
+      jsonError[key] = "";
+      set(key, undefined);
+      return;
+    }
+    try {
+      const value = JSON.parse(text);
+      jsonError[key] = "";
+      set(key, value);
+    } catch {
+      jsonError[key] = "No es JSON válido todavía: no se guarda hasta que lo sea.";
+    }
   }
 
   // The tier lists of the site's kon, read once per page (GET /api/tierlist/templates).
@@ -105,7 +158,8 @@
 
     {#if warned.has(card.id ?? "")}
       <Alert variant="warning">Esta web todavía no sabe mostrar esta tarjeta. {def.newType ? "Se verá el enlace de reserva." : ""}</Alert>
-    {:else if !offered.has(card.kind)}
+    {:else if CARD_BY_KIND.has(card.kind) && !offered.has(card.kind)}
+      <!-- Only for the cards this editor knows: of a type only the core declares, the site's word (the save's warning) is the one that counts. -->
       <Alert variant="warning">
         Esta web todavía no muestra «{def.label}».
         {def.newType ? (card.kind === "spoiler" ? "Se verá su aviso y el texto, sin ocultar." : "Se verá un enlace en su lugar.") : ""}
@@ -117,7 +171,7 @@
 
     {#if editing && card.editable}
       <div class="form">
-        {#each def.fields as f (f.key)}
+        {#each plainFields as f (f.key)}
           {#if f.kind === "checkbox"}
             <Checkbox checked={data[f.key] === true} label={f.label} onchange={(v: boolean) => set(f.key, v)} />
           {:else if f.kind === "images"}
@@ -158,24 +212,72 @@
                 <Input value={str(data[f.key])} class="c-mono" oninput={(e: Event) => set(f.key, (e.currentTarget as HTMLInputElement).value)} />
               {/if}
             </Field>
+          {:else if f.kind === "game"}
+            <Field label={f.label} required={f.required} hint={f.hint}>
+              <Combobox
+                value={str(data[f.key]) || null}
+                options={str(data[f.key]) ? [{ value: str(data[f.key]), label: str(data[f.key]) }] : []}
+                loadOptions={(q) => findGames(q)}
+                minChars={1}
+                placeholder="Busca el juego"
+                emptyText="Ningún juego con ese nombre"
+                loadingText="Buscando…"
+                onValueChange={(v) => set(f.key, v ?? "")}
+              />
+            </Field>
+          {:else if f.kind === "remote"}
+            {@const list = remote[f.key]}
+            <Field label={f.label} required={f.required} hint={list === "error" ? "No se pudo leer la lista: escribe el valor." : f.hint}>
+              {#if Array.isArray(list) && list.length}
+                <Select
+                  aria-label={f.label}
+                  value={str(data[f.key])}
+                  placeholder="Elige uno"
+                  options={list}
+                  onchange={(e: Event) => set(f.key, (e.currentTarget as HTMLSelectElement).value)}
+                />
+                {#if str(data[f.key]) && !list.some((o) => o.value === str(data[f.key]))}
+                  <p class="lacks small">«{str(data[f.key])}» ya no está en la lista. Elige otro.</p>
+                {/if}
+              {:else}
+                <Input value={str(data[f.key])} class="c-mono" placeholder={f.placeholder} oninput={(e: Event) => set(f.key, (e.currentTarget as HTMLInputElement).value)} />
+              {/if}
+            </Field>
           {:else if f.kind === "select"}
-            <Field label={f.label}>
+            <Field label={f.label} hint={f.hint}>
               <Select value={str(data[f.key]) || f.options?.[0]?.value} options={f.options ?? []} onchange={(e: Event) => set(f.key, (e.currentTarget as HTMLSelectElement).value)} />
             </Field>
           {:else if f.kind === "number"}
-            <Field label={f.label}>
-              <NumberInput value={typeof data[f.key] === "number" ? (data[f.key] as number) : null} min={1} max={6} onchange={(v: number | null) => set(f.key, v ?? 1)} />
+            <Field label={f.label} hint={f.hint}>
+              <NumberInput value={typeof data[f.key] === "number" ? (data[f.key] as number) : null} min={f.min} max={f.max} onchange={(v: number | null) => set(f.key, v ?? undefined)} />
             </Field>
           {:else if f.kind === "textarea"}
             <Field label={f.label} required={f.required} hint={f.hint}>
-              <Textarea value={str(data[f.key])} rows={3} oninput={(e: Event) => set(f.key, (e.currentTarget as HTMLTextAreaElement).value)} />
+              <Textarea value={str(data[f.key])} rows={3} placeholder={f.placeholder} oninput={(e: Event) => set(f.key, (e.currentTarget as HTMLTextAreaElement).value)} />
             </Field>
           {:else}
             <Field label={f.label} required={f.required} hint={f.hint}>
-              <Input value={str(data[f.key])} type={f.kind === "url" ? "url" : "text"} oninput={(e: Event) => set(f.key, (e.currentTarget as HTMLInputElement).value)} />
+              <Input value={str(data[f.key])} type={f.kind === "url" ? "url" : "text"} placeholder={f.placeholder} oninput={(e: Event) => set(f.key, (e.currentTarget as HTMLInputElement).value)} />
             </Field>
           {/if}
         {/each}
+        {#if jsonFields.length}
+          <details class="advanced">
+            <summary>Datos avanzados</summary>
+            <p class="c-muted small">Datos con estructura, en JSON. Si no sabes qué poner, déjalos como están.</p>
+            {#each jsonFields as f (f.key)}
+              <Field label={f.label} required={f.required} hint={f.hint} error={jsonError[f.key] || undefined}>
+                <Textarea
+                  value={jsonText[f.key] ?? asJson(data[f.key])}
+                  rows={5}
+                  class="c-mono"
+                  spellcheck={false}
+                  oninput={(e: Event) => typeJson(f.key, (e.currentTarget as HTMLTextAreaElement).value)}
+                />
+              </Field>
+            {/each}
+          </details>
+        {/if}
         {#if !def.inGuides}
           <p class="c-muted small">En las guías de juego (/&lt;juego&gt;/…) esta tarjeta se ve como un rótulo; en /blog se ve completa.</p>
         {/if}
@@ -238,6 +340,18 @@
     height: 2.5rem;
     object-fit: cover;
     border-radius: var(--ta-radius-sm);
+  }
+  .advanced {
+    display: grid;
+    gap: 0.75rem;
+  }
+  .advanced summary {
+    cursor: pointer;
+    font-size: 0.875rem;
+    font-weight: 500;
+  }
+  .advanced[open] summary {
+    margin-bottom: 0.5rem;
   }
   .hint {
     padding: 0.25rem 0;

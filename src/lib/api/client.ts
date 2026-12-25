@@ -4,10 +4,17 @@
  * kon-blog 2.3.0 or the core; the comment on each method names it.
  */
 import type {
+  AiStatus,
+  AiTranslation,
   Autosave,
+  AssistResult,
+  AssistTask,
   AutosaveSnapshot,
+  PendingVersion,
+  BlockTypeSpec,
   CalendarEntry,
   Game,
+  GlossaryEntry,
   LockState,
   MediaChanges,
   MediaItem,
@@ -20,6 +27,14 @@ import type {
   PostRow,
   PostSummary,
   PreviewLink,
+  RemoteOption,
+  RemoteSource,
+  Release,
+  ReleaseFields,
+  ReleaseItem,
+  ReleaseKind,
+  ReleaseStatus,
+  ReleaseWithItems,
   Tier,
   Revision,
   RevisionSummary,
@@ -28,6 +43,7 @@ import type {
   TranslationList,
 } from "./types.ts";
 import { ApiError } from "./types.ts";
+import { realtimeUrl, watchPresenceSocket, type PresenceListener } from "./presence.ts";
 
 export interface ListQuery {
   site: Record<string, string>;
@@ -61,7 +77,18 @@ export interface CmsApi {
   listRevisions(id: string): Promise<RevisionSummary[]>;
   getRevision(id: string, revisionId: string): Promise<Revision>;
   restoreRevision(id: string, revisionId: string): Promise<Post>;
-  createPreviewLink(id: string): Promise<PreviewLink>;
+  /**
+   * A preview link. `unsaved`: ask that it also show this person's unsaved work (kon-blog 2.5.0); an
+   * older kon-blog rejects the field, and the link it then makes says `unsaved: false`.
+   */
+  createPreviewLink(id: string, options?: { unsaved?: boolean }): Promise<PreviewLink>;
+  /**
+   * The post's version for the patch (kon-blog 2.7.0). `undefined` when this kon-blog has none
+   * (older than 2.6.0): the screens then do not offer it.
+   */
+  getPending(id: string): Promise<PendingVersion | null | undefined>;
+  savePending(id: string, snapshot: AutosaveSnapshot): Promise<void>;
+  discardPending(id: string): Promise<void>;
   translations(id: string, locales: string[]): Promise<TranslationList>;
   createTranslation(id: string, locale: string): Promise<Post>;
   markTranslationCurrent(id: string): Promise<void>;
@@ -74,6 +101,11 @@ export interface CmsApi {
   addNote(id: string, body: string): Promise<Note>;
   resolveNote(id: string, noteId: string, resolved: boolean): Promise<void>;
   deleteNote(id: string, noteId: string): Promise<void>;
+  /**
+   * Who else has the post open (the core's presence room `kon:blog:lock:<id>`, presence.ts), until
+   * the returned function is called.
+   */
+  watchPresence(id: string, listener: PresenceListener): () => void;
   requestReview(id: string): Promise<void>;
   approveReview(id: string): Promise<void>;
   requestChanges(id: string, note?: string): Promise<void>;
@@ -85,12 +117,36 @@ export interface CmsApi {
   updateMedia(id: string, changes: MediaChanges): Promise<MediaItem>;
   games(search: string): Promise<Game[]>;
   game(id: string): Promise<Game>;
+  /** Replaces a game's glossary (null clears it). kon-games 2.6.0; staff only. */
+  saveGlossary(id: string, glossary: GlossaryEntry[] | null): Promise<Game>;
   // Members and newsletter (kon-members, kon-newsletter): empty when the kon is not installed
   tiers(): Promise<Tier[]>;
   newsletters(): Promise<Newsletter[]>;
   emailTest(id: string): Promise<void>;
   tierLists(game?: string): Promise<PickItem[]>;
+  /** The block types the core declares, with their fields (core #114). Empty on an older core. */
+  blockTypes(): Promise<BlockTypeSpec[]>;
+  /** The options of a `remote-select` field, from the list another kon answers. */
+  remoteOptions(source: RemoteSource): Promise<RemoteOption[]>;
   maps(game?: string): Promise<PickItem[]>;
+  // AI translation (kon-blog 2.6.0)
+  /** Whether AI translation can run here; `null` when this kon-blog has none or it is not for this account. */
+  aiStatus(): Promise<AiStatus | null>;
+  translateWithAi(id: string, locale: string): Promise<AiTranslation>;
+  /** Writing help (kon-blog 2.7.0): writes nothing; the editor keeps what the person picks. */
+  assist(body: { task: AssistTask; text: string; locale: string; title?: string; postId?: string }): Promise<AssistResult>;
+  // Content releases (the core's /api/releases): «Día de parche»
+  releaseKinds(): Promise<ReleaseKind[]>;
+  releases(q: { site?: string; status?: ReleaseStatus; game?: string }): Promise<Release[]>;
+  release(id: string): Promise<ReleaseWithItems>;
+  createRelease(fields: ReleaseFields & { name: string }): Promise<Release>;
+  updateRelease(id: string, fields: ReleaseFields): Promise<Release>;
+  deleteRelease(id: string): Promise<void>;
+  addReleaseItem(id: string, item: { kind: string; ref: string; action: string; payload?: Record<string, unknown> }): Promise<ReleaseItem>;
+  removeReleaseItem(id: string, itemId: string): Promise<void>;
+  /** Publishes now. A failure is an ApiError 409 whose body carries the failed `release`. */
+  publishRelease(id: string): Promise<Release>;
+  revertRelease(id: string): Promise<Release>;
 }
 
 type Fetch = typeof fetch;
@@ -190,7 +246,35 @@ export function httpApi(base: string, fetcher: Fetch, onExpired: () => void): Cm
     getRevision: (id, rev) => call("GET", blog(`/${id$(id)}/revisions/${id$(rev)}`)),
     restoreRevision: (id, rev) => call("POST", blog(`/${id$(id)}/revisions/${id$(rev)}/restore`), {}),
     // POST /api/blog/:id/preview-link
-    createPreviewLink: (id) => call("POST", blog(`/${id$(id)}/preview-link`), {}),
+    createPreviewLink: async (id, options) => {
+      if (options?.unsaved) {
+        try {
+          const link = await call<PreviewLink>("POST", blog(`/${id$(id)}/preview-link`), { unsaved: true });
+          return { ...link, unsaved: link.unsaved === true };
+        } catch (e) {
+          // 400 or 422: a kon-blog before 2.5.0 does not know the field (its schema is strict).
+          if (!(e instanceof ApiError && (e.status === 400 || e.status === 422))) throw e;
+        }
+      }
+      const link = await call<PreviewLink>("POST", blog(`/${id$(id)}/preview-link`), {});
+      return { ...link, unsaved: false };
+    },
+    // /api/blog/:id/pending — get / save / discard-pending-version (kon-blog 2.7.0)
+    getPending: async (id) => {
+      try {
+        return (await call<{ pending: PendingVersion | null }>("GET", blog(`/${id$(id)}/pending`))).pending;
+      } catch (e) {
+        // 404 or 405 for the route: a kon-blog before 2.6.0.
+        if (e instanceof ApiError && (e.status === 404 || e.status === 405)) return undefined;
+        throw e;
+      }
+    },
+    savePending: async (id, snapshot) => {
+      await call("PUT", blog(`/${id$(id)}/pending`), snapshot);
+    },
+    discardPending: async (id) => {
+      await call("DELETE", blog(`/${id$(id)}/pending`));
+    },
     // /api/blog/:id/translations
     translations: (id, locales) => call("GET", blog(`/${id$(id)}/translations`), undefined, { locales: locales.join(",") }),
     createTranslation: (id, locale) => call("POST", blog(`/${id$(id)}/translations`), { locale }),
@@ -214,6 +298,11 @@ export function httpApi(base: string, fetcher: Fetch, onExpired: () => void): Cm
     },
     deleteNote: async (id, noteId) => {
       await call("DELETE", blog(`/${id$(id)}/notes/${id$(noteId)}`));
+    },
+    // The core's WebSocket, through this app's server (server/realtime-proxy.js).
+    watchPresence: (id, listener) => {
+      if (typeof WebSocket === "undefined") return () => {};
+      return watchPresenceSocket(realtimeUrl(base, location), id, listener);
     },
     // /api/blog/:id/review/*
     requestReview: async (id) => {
@@ -244,6 +333,8 @@ export function httpApi(base: string, fetcher: Fetch, onExpired: () => void): Cm
     // GET /api/games, GET /api/games/:id (kon-games)
     games: async (search) => (await call<{ docs: Game[] }>("GET", "/api/games", undefined, { search, limit: 20, includeMedia: "false" })).docs,
     game: (id) => call("GET", `/api/games/${id$(id)}`, undefined, { includeMedia: "false" }),
+    // PATCH /api/games/:id — update-game, only the `glossary` column
+    saveGlossary: (id, glossary) => call("PATCH", `/api/games/${id$(id)}`, { glossary }),
     // GET /api/members/tiers (public), GET /api/newsletter/newsletters (admin). A missing kon or a
     // refused list is no choice to offer, not an error.
     tiers: async () => {
@@ -270,5 +361,71 @@ export function httpApi(base: string, fetcher: Fetch, onExpired: () => void): Cm
         .filter((t) => t.slug)
         .map((t) => ({ id: t.id, slug: t.slug as string, name: t.title, game: t.game })),
     maps: async (game) => (await call<{ data: PickItem[] }>("GET", "/api/maps/maps", undefined, { game })).data,
+
+    // GET /api/page-builder/block-types (core, public). `fields` arrived with #114; an older core
+    // serves `schema` only, and the editor keeps its own forms.
+    blockTypes: async () => {
+      try {
+        const r = await call<{ blockTypes?: BlockTypeSpec[] }>("GET", "/api/page-builder/block-types");
+        return Array.isArray(r.blockTypes) ? r.blockTypes : [];
+      } catch {
+        return [];
+      }
+    },
+    // A remote-select's list (GET /api<endpoint>). The CMS proxy lets through only the lists it
+    // mounts; anything else fails and the form falls back to typing the value.
+    remoteOptions: async (source) => {
+      if (!/^\/[a-z0-9/-]+$/.test(source.endpoint)) throw new ApiError(400, "Not a list this editor reads");
+      const r = await call<Record<string, unknown>>("GET", `/api${source.endpoint}`);
+      const rows = Array.isArray(r[source.listKey]) ? (r[source.listKey] as Record<string, unknown>[]) : [];
+      return rows
+        .filter((row) => row && row[source.valueKey] != null && row[source.valueKey] !== "")
+        .map((row) => ({ value: String(row[source.valueKey]), label: String(row[source.labelKey] ?? row[source.valueKey]) }));
+    },
+
+    // GET /api/blog/ai/settings (kon-blog 2.6.0). An older kon-blog answers 404 (the path falls on
+    // get-post); an account the policy leaves out, 403: no AI here, not an error.
+    aiStatus: async () => {
+      try {
+        const r = await call<{ ready: boolean; engine: boolean; callsLeftToday: number }>("GET", blog("/ai/settings"));
+        return { ready: r.ready === true, engine: r.engine === true, callsLeftToday: Number(r.callsLeftToday) || 0 };
+      } catch (e) {
+        if (e instanceof ApiError && (e.status === 403 || e.status === 404)) return null;
+        throw e;
+      }
+    },
+    // POST /api/blog/:id/ai-translations — translate-post-with-ai (waits for the model)
+    translateWithAi: async (id, locale) => {
+      const r = await call<{ translation: { kind: "draft" | "autosave"; targetPostId: string | null }; post: { id?: string } | null; autosave: { postId: string } | null }>(
+        "POST",
+        blog(`/${id$(id)}/ai-translations`),
+        { locale },
+      );
+      const postId = r.translation.kind === "draft" ? (r.post?.id ?? r.translation.targetPostId) : (r.autosave?.postId ?? r.translation.targetPostId);
+      if (!postId) throw new ApiError(502, "Kitsuden tradujo el artículo pero no dijo dónde quedó.");
+      return { kind: r.translation.kind, postId };
+    },
+
+    // POST /api/blog/ai/assist — assist-with-ai (kon-blog 2.7.0)
+    assist: async (body) => {
+      const r = await call<AssistResult>("POST", blog("/ai/assist"), body);
+      return { task: r.task, result: r.result ?? null, suggestions: r.suggestions ?? [], glossaryTerms: r.glossaryTerms ?? 0 };
+    },
+    // /api/releases (core): list-release-kinds, list-releases, get/create/update/delete-release,
+    // add/remove-release-item, publish-release, revert-release
+    releaseKinds: async () => (await call<{ kinds: ReleaseKind[] }>("GET", "/api/releases/kinds")).kinds,
+    releases: async (q) => (await call<{ releases: Release[] }>("GET", "/api/releases", undefined, { ...q, limit: 200 })).releases,
+    release: (id) => call("GET", `/api/releases/${id$(id)}`),
+    createRelease: (fields) => call("POST", "/api/releases", fields),
+    updateRelease: (id, fields) => call("PATCH", `/api/releases/${id$(id)}`, fields),
+    deleteRelease: async (id) => {
+      await call("DELETE", `/api/releases/${id$(id)}`);
+    },
+    addReleaseItem: (id, item) => call("POST", `/api/releases/${id$(id)}/items`, item),
+    removeReleaseItem: async (id, itemId) => {
+      await call("DELETE", `/api/releases/${id$(id)}/items/${id$(itemId)}`);
+    },
+    publishRelease: (id) => call("POST", `/api/releases/${id$(id)}/publish`, {}),
+    revertRelease: (id) => call("POST", `/api/releases/${id$(id)}/revert`, {}),
   };
 }

@@ -28,7 +28,11 @@
             ? "review"
             : page.route.id === "/[site]/medios"
               ? "media"
-              : "",
+              : page.route.id?.startsWith("/[site]/lanzamientos")
+                ? "releases"
+                : page.route.id?.startsWith("/[site]/juegos")
+                  ? "games"
+                  : "",
   );
 
   const groups = $derived(
@@ -39,8 +43,10 @@
               { id: "home", label: "Inicio", href: cms.href(`/${site.id}`), icon: "home" as const },
               { id: "posts", label: "Artículos", href: cms.href(`/${site.id}/articulos`), icon: "file" as const },
               { id: "calendar", label: "Calendario", href: cms.href(`/${site.id}/calendario`), icon: "calendar" as const },
+              { id: "releases", label: "Día de parche", href: cms.href(`/${site.id}/lanzamientos`), icon: "bolt" as const },
               { id: "review", label: "Por revisar", href: cms.href(`/${site.id}/revisar`), icon: "eye" as const },
               { id: "media", label: "Medios", href: cms.href(`/${site.id}/medios`), icon: "image" as const },
+              { id: "games", label: "Juegos", href: cms.href(`/${site.id}/juegos`), icon: "text" as const },
             ],
           },
         ]

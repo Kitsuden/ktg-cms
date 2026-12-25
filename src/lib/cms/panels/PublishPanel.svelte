@@ -2,16 +2,18 @@
   Publicación: status, when it goes out, when it is planned, the template, the address and the
   comments, plus the review (advice, never a lock: publishing does not need approval, question 5).
   Access, email and game patch are kon-blog 2.4.0 fields; on an older kon-blog the sections say
-  what is missing instead of offering choices that would not be saved.
+  what is missing instead of offering choices that would not be saved. The version for the patch
+  (kon-blog 2.7.0) is offered on a published post only: it goes out with a «Día de parche» release.
 -->
 <script lang="ts">
   import { Alert, Badge, Button, Checkbox, Field, Input, Select, Switch, toast } from "tallao";
 
   import type { CmsApi } from "#lib/api/client.ts";
-  import type { Access, EmailMode, Newsletter, Tier } from "#lib/api/types.ts";
+  import type { Access, EmailMode, Newsletter, Release, Tier } from "#lib/api/types.ts";
 
   import type { Draft } from "../draft.svelte.ts";
-  import { dateTime, fromLocalInput, REVIEW, STATUS, toLocalInput } from "../format.ts";
+  import { ago, dateTime, fromLocalInput, REVIEW, STATUS, toLocalInput } from "../format.ts";
+  import { canEdit } from "../releases.ts";
 
   let { draft, api, onreview }: { draft: Draft; api: CmsApi; onreview: () => void } = $props();
 
@@ -65,6 +67,51 @@
     }
   }
 
+  // ── The version for the patch (kon-blog 2.7.0) ─────────────────────────
+  /** Releases that still take changes, and whether this core applies a pending version in one. */
+  let openReleases = $state<Release[]>([]);
+  let releasesApply = $state(false);
+  let releaseId = $state("");
+  let pendingBusy = $state(false);
+  let confirmDiscard = $state(false);
+  $effect(() => {
+    if (!draft.supportsPending || post.status !== "published") return;
+    api
+      .releaseKinds()
+      .then((kinds) => {
+        releasesApply = kinds.some((k) => k.kind === "blog:post" && k.actions.includes("apply-pending"));
+        return releasesApply ? api.releases({}) : [];
+      })
+      .then((list) => {
+        openReleases = list.filter((r) => canEdit(r));
+        if (!openReleases.some((r) => r.id === releaseId)) releaseId = openReleases[0]?.id ?? "";
+      })
+      .catch(() => {
+        releasesApply = false;
+      });
+  });
+
+  async function pendingAct(run: () => Promise<unknown>, done?: string) {
+    pendingBusy = true;
+    try {
+      await run();
+      if (done) toast.success(done);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Kitsuden no lo aceptó.");
+    } finally {
+      pendingBusy = false;
+    }
+  }
+
+  async function addToRelease() {
+    const r = openReleases.find((x) => x.id === releaseId);
+    if (!r) return;
+    await pendingAct(async () => {
+      if (draft.target === "pending" && draft.state === "dirty" && !(await draft.savePending())) throw new Error(draft.saveError || "No se pudo guardar la versión del parche.");
+      await api.addReleaseItem(r.id, { kind: "blog:post", ref: draft.id, action: "apply-pending" });
+    }, `Sale con «${r.name}»`);
+  }
+
   async function review(kind: "request" | "approve" | "changes") {
     busy = true;
     message = "";
@@ -116,6 +163,53 @@
       </Button>
     {/if}
   </section>
+
+  {#if draft.supportsPending && post.status === "published"}
+    <section class="c-stack" aria-labelledby="p-pending">
+      <h3 id="p-pending">Versión para el parche</h3>
+      {#if draft.target === "pending"}
+        <p class="small">La estás escribiendo. Los lectores siguen viendo el texto publicado hasta que salga el lanzamiento.</p>
+      {:else if draft.pending}
+        <p class="small c-muted">
+          Guardada {ago(draft.pending.savedAt)}{draft.pending.writer ? ` por ${draft.pending.writer.name}` : ""}.
+        </p>
+      {:else}
+        <p class="small c-muted">Escribe el texto del próximo parche sin tocar lo que se lee ahora. Sale con un lanzamiento de Día de parche.</p>
+      {/if}
+      {#if draft.pending?.stale && draft.target !== "pending"}
+        <Alert variant="warning">Alguien ha guardado el artículo después de esta versión. Al salir, la versión del parche lo sustituye entero: revísala antes.</Alert>
+      {/if}
+      <div class="c-row">
+        {#if draft.target === "pending"}
+          <Button size="sm" variant="secondary" loading={pendingBusy} onclick={() => pendingAct(() => draft.leavePending())}>Volver al texto publicado</Button>
+        {:else}
+          <Button size="sm" variant="secondary" loading={pendingBusy} disabled={draft.readOnly} onclick={() => pendingAct(() => draft.editPending())}>
+            {draft.pending ? "Seguir con la versión del parche" : "Escribir para el parche"}
+          </Button>
+        {/if}
+        {#if draft.pending}
+          {#if confirmDiscard}
+            <Button size="sm" variant="ghost" loading={pendingBusy} onclick={() => pendingAct(() => draft.discardPending(), "Versión del parche descartada").then(() => (confirmDiscard = false))}>Sí, descartarla</Button>
+            <Button size="sm" variant="ghost" onclick={() => (confirmDiscard = false)}>No</Button>
+          {:else}
+            <Button size="sm" variant="ghost" disabled={draft.readOnly} onclick={() => (confirmDiscard = true)}>Descartar</Button>
+          {/if}
+        {/if}
+      </div>
+      {#if draft.pending}
+        {#if !releasesApply}
+          <p class="small c-muted">Este Kitsuden no aplica versiones en sus lanzamientos todavía.</p>
+        {:else if openReleases.length}
+          <div class="c-row release">
+            <Select bind:value={releaseId} ariaLabel="Lanzamiento" options={openReleases.map((r) => ({ value: r.id, label: r.name }))} />
+            <Button size="sm" variant="secondary" loading={pendingBusy} onclick={addToRelease}>Que salga con este</Button>
+          </div>
+        {:else}
+          <p class="small c-muted">No hay ningún lanzamiento abierto. Crea uno en Día de parche y añade este artículo.</p>
+        {/if}
+      {/if}
+    </section>
+  {/if}
 
   <section class="c-stack" aria-labelledby="p-review">
     <h3 id="p-review">Revisión</h3>
@@ -277,6 +371,12 @@
   .choice > span {
     display: grid;
     gap: 0.125rem;
+  }
+  .release {
+    flex-wrap: nowrap;
+  }
+  .release :global(select) {
+    min-width: 0;
   }
   .tiers {
     border: 0;
