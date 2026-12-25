@@ -49,19 +49,87 @@ change.
 
 ## Deploy
 
-One image, next to a Kitsuden that has kon-blog (and kon-games for the glossary and patch day):
+One container next to any Kitsuden that has kon-blog (kon-games adds the glossary and patch day).
+It keeps no data and no key, so it needs no database and no volume, and it runs on any Docker host
+(amd64 or arm64): a VPS, Coolify, Portainer, Dokploy, a NAS.
+
+### With docker compose
 
 ```bash
-cp .env.example .env        # ORIGIN, KTG_SITES, KITSUDEN_NETWORK
-docker compose up -d --build
+curl -fsSLO https://raw.githubusercontent.com/Kitsuden/ktg-cms/main/docker-compose.yml
+curl -fsSL https://raw.githubusercontent.com/Kitsuden/ktg-cms/main/.env.example -o .env
+# in .env: KITSUDEN_API_URL and ORIGIN
+docker compose up -d
+docker compose logs ktg_cms
 ```
 
-- In Kitsuden, add the CMS's origin to `ALLOWED_ORIGINS`, and serve both where the session cookie
-  reaches the CMS: another port of localhost, a path behind one proxy (`KTG_CMS_BASE=/cms`, a build
-  argument), or a subdomain the cookie's domain covers.
-- Each site that offers «Editar en la web» needs `PUBLIC_CMS_ORIGIN` set to the CMS's origin.
-- The image runs `node server.js` as a non-root user with a read-only filesystem; CI builds it and
-  waits for its healthcheck (`.github/workflows/ci.yml`).
+### With docker run
+
+```bash
+docker run -d --name ktg-cms --restart unless-stopped -p 127.0.0.1:4430:3000 \
+  -e KITSUDEN_API_URL=https://api.example.com \
+  -e ORIGIN=https://cms.example.com \
+  --read-only --cap-drop ALL --security-opt no-new-privileges \
+  ghcr.io/kitsuden/ktg-cms:latest
+```
+
+On a hosting panel: image `ghcr.io/kitsuden/ktg-cms:latest`, port `3000`, and the variables
+below. The image has a healthcheck.
+
+### The settings
+
+| Variable | |
+| --- | --- |
+| `KITSUDEN_API_URL` | Kitsuden's API as the container reaches it: its public URL, or its name on a shared Docker network (`http://kitsuden_api:3000`). Not `localhost`, which in a container is the CMS itself. Empty: a demo with no Kitsuden. |
+| `ORIGIN` | The address people open, exactly (`https://cms.example.com`). Sign-in and live presence need it. |
+| `KTG_SITES` or `KTG_SITES_FILE` | The sites it writes for (JSON, see `.env.example`), or a mounted file with the same list. Empty: one site with the whole blog. |
+| `ADDRESS_HEADER`, `XFF_DEPTH` | Behind a proxy: where the visitor's address is (`X-Forwarded-For`, `1`), so Kitsuden's sign-in limit counts each visitor. |
+
+Then two settings outside the CMS:
+
+- **Kitsuden**: add the CMS's `ORIGIN` to `ALLOWED_ORIGINS`.
+- **Each site** that offers «Editar en la web»: `PUBLIC_CMS_ORIGIN` set to the same origin.
+
+Any domain works: the browser only talks to the CMS, which forwards each person's Kitsuden session
+on the server. The CMS must be served over HTTPS when Kitsuden is (its session cookie is `Secure`);
+`http://localhost` is the exception browsers make.
+
+At start the container prints how it is set up, whether Kitsuden answers, and what looks wrong
+(`docker compose logs` or `docker logs ktg-cms`).
+
+### Kitsuden on the same Docker host
+
+Join its network instead of going through the public URL:
+
+```bash
+docker compose -f docker-compose.yml -f compose.kitsuden-network.yml up -d
+```
+
+`KITSUDEN_NETWORK` names that network (`docker network ls`); `KITSUDEN_API_URL` defaults to
+`http://kitsuden_api:3000`.
+
+### Under a path
+
+The published image answers at the root of its host. To serve it under a path of a domain it
+shares with Kitsuden (`https://example.com/cms`), build it with that path, which SvelteKit fixes at
+build time:
+
+```bash
+git clone https://github.com/Kitsuden/ktg-cms && cd ktg-cms
+KTG_CMS_BASE=/cms docker compose -f docker-compose.yml -f compose.build.yml up -d --build
+```
+
+### Images
+
+`ghcr.io/kitsuden/ktg-cms` (`.github/workflows/release.yml`, only after CI has passed):
+`latest` and `0.2.0` from a `v0.2.0` tag, `edge` from main, `sha-<commit>` for every build. Each is
+signed (cosign, keyless) and carries its build provenance:
+
+```bash
+gh attestation verify oci://ghcr.io/kitsuden/ktg-cms:latest -R Kitsuden/ktg-cms
+```
+
+The image runs `node server.js` as a non-root user on a read-only filesystem.
 
 ## What it does
 

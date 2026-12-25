@@ -1,44 +1,41 @@
-# KTG Web CMS alone, next to a Kitsuden you already run (with kon-blog, and kon-games for the
-# glossary and patch day).
+# KTG Web CMS on any Docker host, next to a Kitsuden that has kon-blog (kon-games adds the
+# glossary and patch day). One container, no database, no volume: it holds no data and no key, and
+# forwards each person's own Kitsuden session.
 #
-# The CMS joins Kitsuden's Docker network and forwards kon-blog's routes and the realtime socket
-# to its API with the person's own session. It holds no key. Start Kitsuden first, then:
+#   cp .env.example .env        # KITSUDEN_API_URL and ORIGIN; the rest is optional
+#   docker compose up -d
+#   docker compose logs         # says how it is set up and what looks wrong
 #
-#   cp .env.example .env        # set ORIGIN, KTG_SITES and KITSUDEN_NETWORK
-#   docker compose up -d --build
+# Kitsuden on the same Docker host? Join its network, and KITSUDEN_API_URL can be its internal name:
+#   docker compose -f docker-compose.yml -f compose.kitsuden-network.yml up -d
+# Your own build (served under a path, or local changes):
+#   docker compose -f docker-compose.yml -f compose.build.yml up -d --build
 #
-# In Kitsuden, add the CMS's origin to ALLOWED_ORIGINS, and serve both where the session cookie
-# reaches the CMS: another port of localhost, a path behind one proxy (KTG_CMS_BASE=/cms), or a
-# subdomain the cookie's domain covers. Each site that offers «Editar en la web» needs
-# PUBLIC_CMS_ORIGIN set to this origin.
+# Then, in Kitsuden: add ORIGIN to ALLOWED_ORIGINS. On each site that offers «Editar en la web»:
+# PUBLIC_CMS_ORIGIN=<ORIGIN>.
 
 services:
   ktg_cms:
-    build:
-      context: .
-      args:
-        # The path it is served under behind your proxy ("" at the root of its own host).
-        KTG_CMS_BASE: ${KTG_CMS_BASE:-}
-    image: kitsuden/ktg-cms:local
-    pull_policy: never
+    image: ${KTG_CMS_IMAGE:-ghcr.io/kitsuden/ktg-cms:latest}
     restart: unless-stopped
     environment:
-      KITSUDEN_API_URL: ${KITSUDEN_API_URL:-http://kitsuden_api:3000}
-      KTG_SITES: ${KTG_SITES:-}
+      # Kitsuden's API as this container reaches it: its public URL, or its name on a shared network.
+      KITSUDEN_API_URL: ${KITSUDEN_API_URL:-}
+      # The address people open, e.g. https://cms.example.com. Sign-in needs it to be exact.
       ORIGIN: ${ORIGIN:-http://localhost:4430}
-      # The visitor's address behind a proxy (see .env.example); empty reads the socket.
+      KTG_SITES: ${KTG_SITES:-}
+      # Behind a proxy: the header with the visitor's address (see .env.example).
       ADDRESS_HEADER: ${ADDRESS_HEADER:-}
       XFF_DEPTH: ${XFF_DEPTH:-1}
+    # The sites from a file instead of KTG_SITES: create sites.json next to this file, then uncomment.
+    # volumes:
+    #   - ./sites.json:/config/sites.json:ro
+    # and add under environment:  KTG_SITES_FILE: /config/sites.json
     ports:
-      - "127.0.0.1:${KTG_CMS_PORT:-4430}:3000"
+      # 127.0.0.1 by default: put your proxy (Caddy, Traefik, nginx, Coolify) in front for HTTPS.
+      # KTG_CMS_BIND=0.0.0.0 answers on every address of the host.
+      - "${KTG_CMS_BIND:-127.0.0.1}:${KTG_CMS_PORT:-4430}:3000"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 192m
-    networks: [kitsuden]
-
-networks:
-  kitsuden:
-    external: true
-    # The network of your Kitsuden stack (`docker network ls`).
-    name: ${KITSUDEN_NETWORK:-kitsuden_net_prod}
