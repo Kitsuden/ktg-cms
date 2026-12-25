@@ -75,8 +75,8 @@ importers:
         specifier: ^4.3.0
         version: 4.8.1(picomatch@4.0.7)(svelte@5.61.1)(typescript@6.0.3)
       tallao:
-        specifier: github:tallao-ui/tallao#986ba1b0ce19eb911e533302efc3f41be26e2a89
-        version: https://codeload.github.com/tallao-ui/tallao/tar.gz/986ba1b0ce19eb911e533302efc3f41be26e2a89(prosemirror-commands@1.7.2)(prosemirror-dropcursor@1.8.4)(prosemirror-gapcursor@1.4.1)(prosemirror-history@1.5.3)(prosemirror-inputrules@1.7.0)(prosemirror-keymap@1.2.3)(prosemirror-model@1.25.13)(prosemirror-schema-list@1.6.1)(prosemirror-state@1.4.4)(prosemirror-transform@1.13.0)(prosemirror-view@1.44.4)(svelte@5.61.1)
+        specifier: github:tallao-ui/tallao#c0534da94475724a3b12527aa89593ecc0a39eb9
+        version: https://codeload.github.com/tallao-ui/tallao/tar.gz/c0534da94475724a3b12527aa89593ecc0a39eb9(prosemirror-commands@1.7.2)(prosemirror-dropcursor@1.8.4)(prosemirror-gapcursor@1.4.1)(prosemirror-history@1.5.3)(prosemirror-inputrules@1.7.0)(prosemirror-keymap@1.2.3)(prosemirror-model@1.25.13)(prosemirror-schema-list@1.6.1)(prosemirror-state@1.4.4)(prosemirror-transform@1.13.0)(prosemirror-view@1.44.4)(svelte@5.61.1)
       typescript:
         specifier: ^6.0.0
         version: 6.0.3
@@ -727,8 +727,8 @@ packages:
   symbol-tree@3.2.4:
     resolution: {integrity: sha512-9QNk5KwDF+Bvz+PyObkmSYjI5ksVUYtjW7AU22r2NKcfLJcXp96hkDWU3+XndOsUb+AQ9QhfzfCT2O+CNWT5Tw==}
 
-  tallao@https://codeload.github.com/tallao-ui/tallao/tar.gz/986ba1b0ce19eb911e533302efc3f41be26e2a89:
-    resolution: {tarball: https://codeload.github.com/tallao-ui/tallao/tar.gz/986ba1b0ce19eb911e533302efc3f41be26e2a89}
+  tallao@https://codeload.github.com/tallao-ui/tallao/tar.gz/c0534da94475724a3b12527aa89593ecc0a39eb9:
+    resolution: {tarball: https://codeload.github.com/tallao-ui/tallao/tar.gz/c0534da94475724a3b12527aa89593ecc0a39eb9}
     version: 0.8.5
     engines: {node: '>=18'}
     hasBin: true
@@ -1578,7 +1578,7 @@ snapshots:
 
   symbol-tree@3.2.4: {}
 
-  tallao@https://codeload.github.com/tallao-ui/tallao/tar.gz/986ba1b0ce19eb911e533302efc3f41be26e2a89(prosemirror-commands@1.7.2)(prosemirror-dropcursor@1.8.4)(prosemirror-gapcursor@1.4.1)(prosemirror-history@1.5.3)(prosemirror-inputrules@1.7.0)(prosemirror-keymap@1.2.3)(prosemirror-model@1.25.13)(prosemirror-schema-list@1.6.1)(prosemirror-state@1.4.4)(prosemirror-transform@1.13.0)(prosemirror-view@1.44.4)(svelte@5.61.1):
+  tallao@https://codeload.github.com/tallao-ui/tallao/tar.gz/c0534da94475724a3b12527aa89593ecc0a39eb9(prosemirror-commands@1.7.2)(prosemirror-dropcursor@1.8.4)(prosemirror-gapcursor@1.4.1)(prosemirror-history@1.5.3)(prosemirror-inputrules@1.7.0)(prosemirror-keymap@1.2.3)(prosemirror-model@1.25.13)(prosemirror-schema-list@1.6.1)(prosemirror-state@1.4.4)(prosemirror-transform@1.13.0)(prosemirror-view@1.44.4)(svelte@5.61.1):
     dependencies:
       '@floating-ui/dom': 1.8.1
       svelte: 5.61.1
