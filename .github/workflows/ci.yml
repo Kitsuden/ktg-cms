@@ -2,9 +2,8 @@ name: CI
 
 # Type check, tests, build, a run of the built server in demo mode, and the Docker image (built
 # and started, not pushed).
+# On main and on tags it runs inside release.yml, before the image is published.
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_call:
 
@@ -91,12 +90,30 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      # As the README runs it: read-only, no capabilities, sites from a mounted file, and a Kitsuden
+      # that does not answer. The server must still come up healthy and say what is wrong.
       - name: Start and wait for healthy
         run: |
-          docker run -d --name cms -p 3000:3000 -e ORIGIN=http://localhost:3000 ktg-cms:ci
+          printf '[{"id":"web","name":"Web","url":"https://example.com"}]' > sites.json
+          docker run -d --name cms -p 3000:3000 --read-only --cap-drop ALL --security-opt no-new-privileges \
+            -e ORIGIN=http://localhost:3000 -e KITSUDEN_API_URL=http://kitsuden-not-here:3000 \
+            -e KTG_SITES_FILE=/config/sites.json -v "$PWD/sites.json:/config/sites.json:ro" ktg-cms:ci
           for i in $(seq 1 40); do
             state=$(docker inspect -f '{{.State.Health.Status}}' cms)
-            [ "$state" = healthy ] && { echo "healthy after ${i}x3s"; exit 0; }
+            [ "$state" = healthy ] && { echo "healthy after ${i}x3s"; break; }
+            [ "$i" = 40 ] && { docker logs cms; exit 1; }
             sleep 3
           done
-          docker logs cms; exit 1
+          sleep 6
+          docker logs cms 2>&1 | tee cms.log
+          grep -q "Sites: from /config/sites.json" cms.log
+          grep -q "Kitsuden does not answer at http://kitsuden-not-here:3000" cms.log
+          grep -q "ALLOWED_ORIGINS must include http://localhost:3000" cms.log
+
+      # Both ways to run it with compose must parse: alone, and on a Kitsuden's network.
+      - name: Compose files
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+          docker compose -f docker-compose.yml -f compose.kitsuden-network.yml config --quiet
+          docker compose -f docker-compose.yml -f compose.build.yml config --quiet

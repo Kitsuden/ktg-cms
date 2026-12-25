@@ -1,0 +1,13 @@
+# Builds the image from this folder instead of pulling it: to serve the CMS under a path of a
+# domain it shares with Kitsuden (KTG_CMS_BASE=/cms, fixed at build time), or to run local changes.
+#
+#   KTG_CMS_BASE=/cms docker compose -f docker-compose.yml -f compose.build.yml up -d --build
+
+services:
+  ktg_cms:
+    image: kitsuden/ktg-cms:local
+    pull_policy: never
+    build:
+      context: .
+      args:
+        KTG_CMS_BASE: ${KTG_CMS_BASE:-}

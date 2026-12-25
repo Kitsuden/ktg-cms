@@ -74,7 +74,7 @@ describe("what crosses the proxy", () => {
 });
 
 describe("the hook", () => {
-  const hooks = readFileSync(join(__dirname, "..", "src", "hooks.server.ts"), "utf-8");
+  const hooks = readFileSync(join(__dirname, "..", "src", "hooks.server.ts"), "utf-8").replace(/\r\n/g, "\n"); // a Windows checkout has CRLF
 
   it("answers /media before the app's pages, with GET and HEAD only", () => {
     expect(hooks).toMatch(/if \(isMediaPath\(pathname, B\)\) return media\(event\);\n\s*if \(!pathname\.startsWith\(`\$\{B\}\/api\/`\)\) return resolve\(event\);/);

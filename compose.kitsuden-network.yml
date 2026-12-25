@@ -1,0 +1,19 @@
+# Adds KTG Web CMS to the Docker network of a Kitsuden on the same host, so KITSUDEN_API_URL can be
+# the API's internal name (http://kitsuden_api:3000) and the API needs no public port for it.
+#
+#   docker compose -f docker-compose.yml -f compose.kitsuden-network.yml up -d
+#
+# Or once in .env: COMPOSE_FILE=docker-compose.yml:compose.kitsuden-network.yml
+# (on Windows the separator is ';', or set COMPOSE_PATH_SEPARATOR).
+
+services:
+  ktg_cms:
+    environment:
+      KITSUDEN_API_URL: ${KITSUDEN_API_URL:-http://kitsuden_api:3000}
+    networks: [default, kitsuden]
+
+networks:
+  kitsuden:
+    external: true
+    # The network of your Kitsuden stack: `docker network ls`.
+    name: ${KITSUDEN_NETWORK:-kitsuden_net_prod}
