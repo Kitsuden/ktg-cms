@@ -1,6 +1,6 @@
 {
   "name": "ktg-cms",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "KTG Web CMS: the writing room for gaming sites on Kitsuden. A SvelteKit app of its own that talks only to kon-blog's routes and the few core routes it needs",
   "type": "module",
