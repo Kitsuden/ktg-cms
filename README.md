@@ -207,10 +207,10 @@ The image runs `node server.js` as a non-root user on a read-only filesystem.
 ## What it does not do yet
 
 - Twitch and Google sign-in (design decisions 11 and 12) and machine translation (decision 13).
-- The site's side lives in the site, not here: Valhalla's preview page, spoiler, bracket and
-  build, the reader's wall, the outdated-patch notice and the wiki cards are in Kitsuden/valhalla
-  PR #3, and its half of «Editar en la web» in the branch `feat/edit-from-cms`. For the preview to
-  load inside this app, the site needs `PUBLIC_CMS_ORIGIN` set to this app's origin.
+- The site's side lives in the site, not here. Kitsuden/valhalla has it in `main`: the preview
+  page, spoiler, bracket and build, the reader's wall, the outdated-patch notice, the wiki cards
+  and its half of «Editar en la web». For the preview to load inside this app, the site needs
+  `PUBLIC_CMS_ORIGIN` set to this app's origin. Another site has to draw those itself.
 - The cover is not changed from «Editar en la web» (a click on it says so).
 
 ## Checks
