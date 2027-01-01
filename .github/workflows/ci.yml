@@ -49,6 +49,8 @@ jobs:
         run: |
           node --check server.js
           node --check server/realtime-proxy.js
+          node --check server/startup.js
+          node --check server/full-setup.mjs
 
       # With no KITSUDEN_API_URL the server runs the in-memory demo: the page must answer, and the
       # realtime path must refuse (404) instead of hanging.
@@ -110,10 +112,12 @@ jobs:
           grep -q "Kitsuden does not answer at http://kitsuden-not-here:3000" cms.log
           grep -q "ALLOWED_ORIGINS must include http://localhost:3000" cms.log
 
-      # Both ways to run it with compose must parse: alone, and on a Kitsuden's network.
+      # Every way to run it with compose must parse: alone, on a Kitsuden's network, built here,
+      # and with its own Kitsuden (full-stack.yml starts that one for real).
       - name: Compose files
         run: |
           cp .env.example .env
           docker compose config --quiet
           docker compose -f docker-compose.yml -f compose.kitsuden-network.yml config --quiet
           docker compose -f docker-compose.yml -f compose.build.yml config --quiet
+          docker compose -f compose.full.yml --env-file .env.full.example config --quiet
