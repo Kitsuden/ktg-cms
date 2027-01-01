@@ -59,8 +59,25 @@ export function entriesOf(rows: GlossaryRow[]): GlossaryEntry[] | null {
   return out.length ? out : null;
 }
 
+/**
+ * One entry as what it means, whatever order its keys came in. Kitsuden stores the glossary as
+ * jsonb, which gives the keys back sorted (`keep` before `term`): comparing the text made a saved
+ * glossary look changed for good. A kept term has no names, as `entriesOf` sends it.
+ */
+const meaning = (e: GlossaryEntry) => [
+  e.term,
+  e.keep === true,
+  e.keep === true
+    ? []
+    : Object.entries(e.translations ?? {})
+        .filter(([, v]) => v)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  e.note ?? "",
+];
+
+/** The same terms in the same order, with the same meaning. Empty and null are the same. */
 export const sameGlossary = (a: GlossaryEntry[] | null | undefined, b: GlossaryEntry[] | null | undefined) =>
-  JSON.stringify(a?.length ? a : null) === JSON.stringify(b?.length ? b : null);
+  JSON.stringify((a ?? []).map(meaning)) === JSON.stringify((b ?? []).map(meaning));
 
 export interface GlossaryProblems {
   /** By row key: what is wrong with that row. */

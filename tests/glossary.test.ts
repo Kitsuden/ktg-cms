@@ -24,6 +24,26 @@ describe("rows and entries", () => {
     expect(sameGlossary([], null)).toBe(true);
   });
 
+  it("a glossary read back from Kitsuden is the one that was sent, whatever order its keys come in", () => {
+    // jsonb gives the keys back sorted: `keep` before `term`, `es` before `pt`.
+    const stored = [
+      { keep: true, note: "Protagonista", term: "Rover" },
+      { term: "Echo", translations: { pt: "Eco", es: "Eco" } },
+    ] as GlossaryEntry[];
+    expect(sameGlossary(entriesOf(rowsOf(stored)), stored)).toBe(true);
+    expect(sameGlossary(entries, stored)).toBe(true);
+    // A kept term never sends names, so names stored with it change nothing.
+    expect(sameGlossary([{ term: "Rover", keep: true }], [{ term: "Rover", keep: true, translations: { es: "Errante" } }])).toBe(true);
+  });
+
+  it("and a real change is still one", () => {
+    expect(sameGlossary(entries, [entries[1]!, entries[0]!])).toBe(false);
+    expect(sameGlossary(entries, [entries[0]!, { term: "Echo", translations: { es: "Eco", pt: "Eco", en: "Echo" } }])).toBe(false);
+    expect(sameGlossary(entries, [{ term: "Rover", note: "Protagonista" }, entries[1]!])).toBe(false);
+    expect(sameGlossary(entries, [{ ...entries[0]!, note: "Otra" }, entries[1]!])).toBe(false);
+    expect(sameGlossary(entries, [entries[0]!])).toBe(false);
+  });
+
   it("says what is wrong with a row, as kon-games would refuse it", () => {
     const rows = rowsOf(entries);
     const dup = { ...newRow("echo"), translations: { es: "Eco" } };

@@ -5,6 +5,7 @@
  * - `/api/blog/*`: kon-blog, all the editorial work;
  * - `/api/media` (list), `/api/media/upload`, `/api/media/:id`: the core's library;
  * - `/api/games` and `/api/games/:id` (GET): the game picker and the game's current patch;
+ *   `/api/games/:id` (PATCH): «Juegos» saves a game's glossary;
  * - `/api/tierlist/templates` and `/api/maps/maps` (GET): the card pickers;
  * - `/api/members/tiers` and `/api/newsletter/newsletters` (GET): who can read a post, and where
  *   it is emailed;
@@ -16,7 +17,7 @@
  * - the core's account routes in AUTH_ROUTES, and its first run in SYSTEM_ROUTES;
  * - `/media/*` (GET, HEAD): Kitsuden's files, read only and without the cookie (lib/server/media.ts).
  *
- * Nothing else goes through. It forwards the person's own cookie and holds no credential, so
+ * The list itself is lib/server/routes.ts. Nothing else goes through. It forwards the person's own cookie and holds no credential, so
  * Kitsuden decides every call exactly as it does for the admin (session, role, RLS). Put the
  * app's origin in Kitsuden's ALLOWED_ORIGINS. With KITSUDEN_API_URL unset there is nothing to
  * forward to: the app runs as a demo, in memory.
@@ -31,51 +32,12 @@ import { KITSUDEN_API_URL } from "$app/env/private";
 import type { Handle } from "@sveltejs/kit/hooks";
 
 import { isMediaPath, mediaRequestHeaders, mediaResponseHeaders, mediaUpstream } from "#lib/server/media.ts";
+import { resolveApiRoute } from "#lib/server/routes.ts";
 
 type RequestEvent = Parameters<Handle>[0]["event"];
 type Resolve = Parameters<Handle>[0]["resolve"];
 
 const B = __KTG_BASE__;
-
-/** The core's account routes, each with its one method (KTG Bot's list). */
-const AUTH_ROUTES = new Map([
-  ["sign-in/email", "POST"],
-  ["sign-in/username", "POST"],
-  ["two-factor/verify-totp", "POST"],
-  ["two-factor/verify-backup-code", "POST"],
-  ["get-session", "GET"],
-  ["sign-out", "POST"],
-]);
-const SYSTEM_ROUTES = new Map([["init-check", "GET"]]);
-
-/**
- * The other mounts: a prefix, what may follow it, and the methods. `rest` is the path after the
- * prefix, decoded; a null pattern means only the prefix itself.
- */
-const MOUNTS: { prefix: string; upstream: string; rest: RegExp | null; methods: Set<string> }[] = [
-  { prefix: "/api/blog", upstream: "/api/blog", rest: /^(\/.*)?$/, methods: new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]) },
-  { prefix: "/api/media", upstream: "/api/media", rest: /^(\/upload|\/[0-9a-f-]{36}|\/folders)?$/, methods: new Set(["GET", "POST", "PATCH"]) },
-  { prefix: "/api/games", upstream: "/api/games", rest: /^(\/[0-9a-f-]{36})?$/, methods: new Set(["GET"]) },
-  // Plans for the access selector and newsletters for «Enviar por correo» (kon-members, kon-newsletter).
-  { prefix: "/api/members/tiers", upstream: "/api/members/tiers", rest: null, methods: new Set(["GET"]) },
-  { prefix: "/api/newsletter/newsletters", upstream: "/api/newsletter/newsletters", rest: null, methods: new Set(["GET"]) },
-  { prefix: "/api/tierlist/templates", upstream: "/api/tierlist/templates", rest: null, methods: new Set(["GET"]) },
-  { prefix: "/api/maps/maps", upstream: "/api/maps/maps", rest: null, methods: new Set(["GET"]) },
-  // Card forms (V2): the core's block types with their declared fields, and the lists a
-  // `remote-select` field picks from. Reads only, the exact list and nothing under it.
-  { prefix: "/api/page-builder/block-types", upstream: "/api/page-builder/block-types", rest: null, methods: new Set(["GET"]) },
-  { prefix: "/api/data-sets", upstream: "/api/data-sets", rest: null, methods: new Set(["GET"]) },
-  { prefix: "/api/builder/definitions", upstream: "/api/builder/definitions", rest: null, methods: new Set(["GET"]) },
-  { prefix: "/api/cardsim/games", upstream: "/api/cardsim/games", rest: null, methods: new Set(["GET"]) },
-  // «Día de parche»: the core's content releases (docs/releases.md), the list, one, its changes,
-  // and publishing or reverting it.
-  {
-    prefix: "/api/releases",
-    upstream: "/api/releases",
-    rest: /^(\/kinds|\/[0-9a-f-]{36}(\/items(\/[0-9a-f-]{36})?|\/publish|\/revert)?)?$/,
-    methods: new Set(["GET", "POST", "PATCH", "DELETE"]),
-  },
-];
 
 const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
 const FORWARD_REQUEST = ["cookie", "content-type", "accept", "accept-language", "origin", "user-agent", "if-match"];
@@ -169,39 +131,15 @@ async function media(event: RequestEvent): Promise<Response> {
 }
 
 /** The path stays inside its mount: no dot segments, no encoded slashes or backslashes. */
-const BAD_PATH = /(^|\/)\.\.?(\/|$)|%2f|%5c|\\/i;
 
 async function route(event: RequestEvent, resolve: Resolve): Promise<Response> {
   const { pathname } = event.url;
   if (isMediaPath(pathname, B)) return media(event);
   if (!pathname.startsWith(`${B}/api/`)) return resolve(event);
   const path = pathname.slice(B.length);
-  if (BAD_PATH.test(path)) return problem(400, "Bad path");
-
-  for (const [prefix, routes, noStore] of [
-    ["/api/auth/", AUTH_ROUTES, true],
-    ["/api/system/", SYSTEM_ROUTES, true],
-  ] as const) {
-    if (!path.startsWith(prefix)) continue;
-    const method = routes.get(path.slice(prefix.length));
-    if (!method) return problem(404, "Not found");
-    if (event.request.method !== method) return problem(405, "Method not allowed");
-    return forward(event, path, noStore);
-  }
-
-  for (const mount of MOUNTS) {
-    if (path !== mount.prefix && !path.startsWith(`${mount.prefix}/`)) continue;
-    let rest = path.slice(mount.prefix.length);
-    try {
-      rest = decodeURIComponent(rest);
-    } catch {
-      return problem(400, "Bad path");
-    }
-    if (mount.rest ? !mount.rest.test(rest) : rest !== "") return problem(404, "Not found");
-    if (!mount.methods.has(event.request.method)) return problem(405, "Method not allowed");
-    return forward(event, `${mount.upstream}${path.slice(mount.prefix.length)}`, mount.prefix === "/api/blog");
-  }
-  return problem(404, "Not found");
+  const to = resolveApiRoute(path, event.request.method);
+  if ("status" in to) return problem(to.status, to.message);
+  return forward(event, to.upstream, to.noStore);
 }
 
 export const handle: Handle = async ({ event, resolve }) => {
