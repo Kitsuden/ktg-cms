@@ -5,9 +5,9 @@
 #   cp .env.full.example .env      # then write KTG_ADMIN_EMAIL and KTG_ADMIN_PASSWORD in it
 #   docker compose -f compose.full.yml up -d
 #
-# The first start builds Kitsuden from its source (it publishes no image yet): 10 to 25 minutes,
-# about 2 GB of disk for the images plus the build cache, and 4 GB of free memory. Later starts
-# take seconds. When it is up:
+# The first start builds Kitsuden from its source (it publishes no image yet): 3 to 20 minutes
+# by the machine, about 2 GB of disk for the images plus the build cache, and 4 GB of free memory.
+# Later starts take seconds. When it is up:
 #
 #   http://localhost:4430   KTG Web CMS: sign in with the account from .env
 #   http://localhost:4431   Kitsuden's panel: people, the AI agent, more kons

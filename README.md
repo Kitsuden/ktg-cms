@@ -87,8 +87,9 @@ docker compose -f compose.full.yml up -d
 | `http://localhost:4432` | Kitsuden's API, for a site or an agent |
 
 Kitsuden publishes no image yet, so the first `up` builds it from its source at the commit this
-app was tested with: 10 to 25 minutes, about 2 GB of images plus the build cache, and 4 GB of free
-memory. After that a start takes seconds.
+app was tested with: under 3 minutes on GitHub's runners, up to 20 on a small or busy machine,
+about 2 GB of images plus the build cache, and 4 GB of free memory. The first start then takes
+half a minute, and later ones seconds.
 
 What the first start does, in order (`docker compose -f compose.full.yml logs kitsuden_bootstrap`
 tells it):

@@ -2,8 +2,8 @@ name: Full stack
 
 # compose.full.yml, for real: on a clean machine it builds Kitsuden, starts everything, and a
 # script does what a person does first (sign in, write an article, save a game's glossary).
-# It takes 15 to 30 minutes, so it runs when the files it is made of change, on demand, and once a
-# week (the kons come from a registry that moves).
+# It takes about five minutes and builds a lot, so it runs when the files it is made of change, on
+# demand, and once a week (the kons come from a registry that moves).
 on:
   pull_request:
     paths:
@@ -28,7 +28,7 @@ jobs:
   up:
     name: Whole stack from compose.full.yml
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

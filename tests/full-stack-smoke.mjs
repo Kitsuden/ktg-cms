@@ -60,13 +60,14 @@ check("Kitsuden has its administrator", r.data?.initialized === true, short(r.da
 // Sign in through the CMS, as the sign-in page does.
 r = await call(CMS, "POST", "/api/auth/sign-in/email", { email, password });
 const cookie = (r.res.headers.getSetCookie?.() ?? []).map((c) => c.split(";")[0]).join("; ");
-if (!check("the account from .env signs in through the CMS", r.status === 200 && Boolean(cookie), `${r.status} ${short(r.data)}`)) {
+// Its answer carries the session: the status is enough here.
+if (!check("the account from .env signs in through the CMS", r.status === 200 && Boolean(cookie), `${r.status}`)) {
   console.log(`\n${failed} failed`);
   process.exit(1);
 }
 const auth = { cookie };
 r = await call(CMS, "GET", "/api/auth/get-session", undefined, auth);
-check("the session is an administrator's", r.status === 200 && r.data?.user?.role === "admin", short(r.data?.user));
+check("the session is an administrator's", r.status === 200 && r.data?.user?.role === "admin", `${r.status} role=${r.data?.user?.role}`);
 
 // kon-blog: an article, saved and read back.
 const one = (d) => d?.post ?? d?.doc ?? d?.game ?? d;
