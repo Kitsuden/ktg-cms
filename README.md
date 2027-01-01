@@ -53,19 +53,85 @@ One container next to any Kitsuden that has kon-blog (kon-games adds the glossar
 It keeps no data and no key, so it needs no database and no volume, and it runs on any Docker host
 (amd64 or arm64): a VPS, Coolify, Portainer, Dokploy, a NAS.
 
+No Kitsuden yet? [The whole stack](#the-whole-stack) starts one with it, from one file.
+
 ### What it needs
 
 | | Tested with | |
 | --- | --- | --- |
-| Kitsuden | 0.9.5-beta (main of 2026-12-31) | sign-in, the library, presence rooms, content releases |
-| kon-blog | 2.7.1 | everything editorial; 2.7.0 is the oldest that has it all |
+| Kitsuden | 0.9.5-beta (`3c3718b`, main of 2027-01-01) | sign-in, the library, presence rooms, content releases |
+| kon-blog | 2.7.2 | everything editorial; 2.7.0 is the oldest that has it all |
 | kon-games | 2.6.0 | optional: the game picker, glossaries and «Día de parche» |
 
 Kitsuden's panel installs both kons from its official registry. The cards that pick from another
 kon's lists (builds, maps, tier lists, decks) need that kon; without it the card asks for the value
-by hand. The whole app was run against these versions before 0.2.1: sign-in, two people on one
-article (lock and presence), autosave, review, the library, a game's glossary, a patch-day release
-and translations.
+by hand. The whole app was run before 0.2.1 against Kitsuden `8fa04bb` and kon-blog 2.7.1, which
+differ from these only in how a kon's tables are installed: sign-in, two people on one article (lock
+and presence), autosave, review, the library, a game's glossary, a patch-day release and
+translations. The versions above are the ones [the whole stack](#the-whole-stack) starts and its
+test signs in to.
+
+### The whole stack
+
+`compose.full.yml` starts everything on one Docker host: Postgres, Valkey, Kitsuden (API and
+panel), kon-blog and kon-games, and this app, already connected.
+
+```bash
+git clone https://github.com/Kitsuden/ktg-cms && cd ktg-cms
+cp .env.full.example .env        # write KTG_ADMIN_EMAIL and KTG_ADMIN_PASSWORD in it
+docker compose -f compose.full.yml up -d
+```
+
+| | |
+| --- | --- |
+| `http://localhost:4430` | KTG Web CMS: sign in with the account from `.env` |
+| `http://localhost:4431` | Kitsuden's panel: people and roles, the AI agent, more kons |
+| `http://localhost:4432` | Kitsuden's API, for a site or an agent |
+
+Kitsuden publishes no image yet, so the first `up` builds it from its source at the commit this
+app was tested with: under 3 minutes on GitHub's runners, up to 20 on a small or busy machine,
+about 2 GB of images plus the build cache, and 4 GB of free memory. The first start then takes
+half a minute, and later ones seconds.
+
+What the first start does, in order (`docker compose -f compose.full.yml logs kitsuden_bootstrap`
+tells it):
+
+1. Generates Kitsuden's passwords and keys into a volume. None is in `.env` or in the file.
+2. Creates the database and runs Kitsuden's migrations.
+3. Makes the first administrator from `KTG_ADMIN_EMAIL` and `KTG_ADMIN_PASSWORD`.
+4. Installs kon-blog and kon-games from Kitsuden's signed registry, the way its panel does (a plan,
+   then exactly that plan), and switches them on.
+5. Starts the API, the panel and this app.
+
+Steps 3 and 4 happen once. Afterwards you can delete `KTG_ADMIN_PASSWORD` from `.env`; the next
+`up -d` recreates the step without it. The account signs in with an email and a password, so do not
+give it a second step (2FA) before the first start has finished.
+
+- **Other ports, or a Kitsuden already on this machine**: `KTG_CMS_PORT`, `KITSUDEN_ADMIN_PORT`,
+  `KITSUDEN_API_PORT` in `.env`. The project is named `ktg-cms-full` and shares nothing with
+  another Kitsuden.
+- **A domain**: the three ports listen on this machine only. Put your reverse proxy (Caddy,
+  Traefik, nginx, Coolify) in front of them with HTTPS, and set `ORIGIN`, `KITSUDEN_ADMIN_URL` and
+  `KITSUDEN_PUBLIC_URL` to the three addresses, plus `TRUSTED_PROXY_HOPS` and `ADDRESS_HEADER`
+  (`.env.full.example` has them). A site that offers «Editar en la web» goes in
+  `ALLOWED_ORIGINS_EXTRA`.
+- **More kons**: Kitsuden's panel, Kons → Catalog. Or add them to `KTG_KONS` (with the password
+  back in `.env`) and `up -d`: the step runs again and the API restarts.
+- **Update this app**: `docker compose -f compose.full.yml pull ktg_cms`, then `up -d`.
+- **Update Kitsuden**: `KITSUDEN_REF` in `.env` (a full commit hash, a tag or a branch, not older
+  than the one in `compose.full.yml`), then `up -d --build`. Its migrations run at the start; back
+  up first.
+- **Back up**: the database and the media are two volumes.
+  `docker compose -f compose.full.yml exec kitsuden_db pg_dump -U kitsuden kitsuden | gzip > kitsuden.sql.gz`
+  for the first; `kitsuden_uploads` holds the second. Nothing here does it on a schedule.
+- **Stop**: `docker compose -f compose.full.yml down`. With `-v` it deletes the database, the
+  media and the secrets.
+
+This is one Kitsuden on one host, sized for a newsroom. Several API replicas, scheduled backups
+with point-in-time restore, S3 media and the public site are in
+[Kitsuden's install guide](https://github.com/Kitsuden/kitsuden/tree/main/docs/install).
+`.github/workflows/full-stack.yml` starts this stack on a clean machine and uses it (signs in,
+writes an article, saves a game's glossary) whenever its files change, and once a week.
 
 ### With docker compose
 

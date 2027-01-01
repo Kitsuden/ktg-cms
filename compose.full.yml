@@ -1,0 +1,301 @@
+# KTG Web CMS with everything it needs, on one Docker host:
+#
+#   Postgres + Valkey  →  Kitsuden (API and panel)  →  kon-blog and kon-games  →  KTG Web CMS
+#
+#   cp .env.full.example .env      # then write KTG_ADMIN_EMAIL and KTG_ADMIN_PASSWORD in it
+#   docker compose -f compose.full.yml up -d
+#
+# The first start builds Kitsuden from its source (it publishes no image yet): 3 to 20 minutes
+# by the machine, about 2 GB of disk for the images plus the build cache, and 4 GB of free memory.
+# Later starts take seconds. When it is up:
+#
+#   http://localhost:4430   KTG Web CMS: sign in with the account from .env
+#   http://localhost:4431   Kitsuden's panel: people, the AI agent, more kons
+#   http://localhost:4432   Kitsuden's API, for a site or an agent
+#
+# `docker compose -f compose.full.yml logs kitsuden_bootstrap` tells what the first start did.
+# README.md, «The whole stack», has the rest: a real domain, updating, backups.
+
+name: ktg-cms-full
+
+# Kitsuden at the commit this app was tested with. Another one: KITSUDEN_REF in .env (a full commit
+# hash, a tag or a branch), then `up -d --build`. Not an older one: this is the first commit on
+# which a running Kitsuden installs kon-blog and kon-games from the registry.
+x-kitsuden-api: &kitsuden-api
+  image: "ktg-cms-full/kitsuden-api:${KITSUDEN_REF:-3c3718b3d5d0936e62682f00e24ac87d424fef60}"
+  build:
+    context: "https://github.com/Kitsuden/kitsuden.git#${KITSUDEN_REF:-3c3718b3d5d0936e62682f00e24ac87d424fef60}"
+    dockerfile: docker/Dockerfile.prod
+    target: api
+
+# What Kitsuden's own docker-compose.yml gives its API, cut down to one host with local media.
+# The passwords and keys are not here: kitsuden_secrets generates them into a volume.
+x-kitsuden-env: &kitsuden-env
+  NODE_ENV: production
+  PORT: "3000"
+  TZ: ${TZ:-UTC}
+  KITSUDEN_DB_HOST: kitsuden_db
+  POSTGRES_USER: kitsuden
+  POSTGRES_DB: kitsuden
+  APP_DB_USER: kitsuden_app
+  DDL_DB_USER: kitsuden_ddl
+  KITSUDEN_STATE_HOST: kitsuden_state
+  DEFAULT_STORAGE_PROVIDER: local
+  STORAGE_LOCAL_PATH: /app/data
+  STORAGE_LOCAL_URL: /media
+  BETTER_AUTH_URL: ${KITSUDEN_PUBLIC_URL:-http://localhost:${KITSUDEN_API_PORT:-4432}}
+  ADMIN_URL: ${KITSUDEN_ADMIN_URL:-http://localhost:${KITSUDEN_ADMIN_PORT:-4431}}
+  APP_URL: ${ORIGIN:-http://localhost:${KTG_CMS_PORT:-4430}}
+  SITE_URL: ${SITE_URL:-${ORIGIN:-http://localhost:${KTG_CMS_PORT:-4430}}}
+  # Who may sign in from a browser: this app, the panel, and whatever ALLOWED_ORIGINS_EXTRA adds
+  # (a site that offers «Editar en la web»).
+  ALLOWED_ORIGINS: ${ORIGIN:-http://localhost:${KTG_CMS_PORT:-4430}},${KITSUDEN_ADMIN_URL:-http://localhost:${KITSUDEN_ADMIN_PORT:-4431}},${KITSUDEN_PUBLIC_URL:-http://localhost:${KITSUDEN_API_PORT:-4432}}${ALLOWED_ORIGINS_EXTRA:+,}${ALLOWED_ORIGINS_EXTRA:-}
+  # The signed registry the kons come from (its key is part of Kitsuden).
+  KITSUDEN_KON_REGISTRY: official
+  RATE_LIMIT_ENABLED: "true"
+  TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-}
+  KITSUDEN_PUBLIC: ${KITSUDEN_PUBLIC:-false}
+  MAIL_DRIVER: ${MAIL_DRIVER:-}
+  MAIL_FROM: ${MAIL_FROM:-noreply@localhost}
+  MAIL_REPLY_TO: ${MAIL_REPLY_TO:-}
+  RESEND_API_KEY: ${RESEND_API_KEY:-}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASS: ${SMTP_PASS:-}
+  SMTP_SECURE: ${SMTP_SECURE:-false}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+
+x-secrets: &secrets
+  type: volume
+  source: kitsuden_secrets
+  target: /kitsuden-secrets
+  read_only: true
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  # Once: the database, cache and session secrets, generated into a volume only these containers read.
+  kitsuden_secrets:
+    <<: *kitsuden-api
+    user: "0:0"
+    restart: "no"
+    entrypoint: ["sh", "/app/docker/generate-secrets.sh"]
+    network_mode: none
+    volumes:
+      - kitsuden_secrets:/kitsuden-secrets
+    logging: *logging
+
+  kitsuden_db:
+    image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+    restart: unless-stopped
+    depends_on:
+      kitsuden_secrets:
+        condition: service_completed_successfully
+    # The password comes from the secrets volume; pgvector is created with the database.
+    entrypoint:
+      - sh
+      - -c
+      - |
+        POSTGRES_PASSWORD=$$(cat /kitsuden-secrets/postgres_password) || exit 1
+        export POSTGRES_PASSWORD
+        printf 'CREATE EXTENSION IF NOT EXISTS vector;\n' > /docker-entrypoint-initdb.d/10-vector.sql
+        exec docker-entrypoint.sh postgres
+    environment:
+      POSTGRES_USER: kitsuden
+      POSTGRES_DB: kitsuden
+      TZ: ${TZ:-UTC}
+    volumes:
+      - kitsuden_postgres:/var/lib/postgresql/data
+      - *secrets
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kitsuden -d kitsuden"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    shm_size: 256m
+    mem_limit: 1g
+    logging: *logging
+
+  kitsuden_state:
+    image: valkey/valkey:9-alpine@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742
+    restart: unless-stopped
+    depends_on:
+      kitsuden_secrets:
+        condition: service_completed_successfully
+    command:
+      - sh
+      - -c
+      - >-
+        REDISCLI_AUTH=$$(cat /kitsuden-secrets/valkey_password) || exit 1;
+        printf 'requirepass %s\n' "$$REDISCLI_AUTH" |
+        exec docker-entrypoint.sh valkey-server
+        --maxmemory 256mb --maxmemory-policy noeviction --appendonly yes -
+    volumes:
+      - kitsuden_valkey:/data
+      - *secrets
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$(cat /kitsuden-secrets/valkey_password) valkey-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    mem_limit: 384m
+    logging: *logging
+
+  # Once: the first-run script, taken out of this app's image for the step below.
+  ktg_setup_files:
+    image: ${KTG_CMS_IMAGE:-ghcr.io/kitsuden/ktg-cms:latest}
+    user: "0:0"
+    restart: "no"
+    network_mode: none
+    entrypoint:
+      - sh
+      - -c
+      - |
+        cp /app/server/full-setup.mjs /ktg-setup/full-setup.mjs && exit 0
+        echo "KTG setup: this image of KTG Web CMS has no server/full-setup.mjs: it is older than 0.2.1." >&2
+        echo "KTG setup: set KTG_CMS_IMAGE to ghcr.io/kitsuden/ktg-cms:0.2.1 or newer (or :edge)." >&2
+        exit 1
+    volumes:
+      - ktg_setup:/ktg-setup
+    logging: *logging
+
+  # Once: the first administrator (KTG_ADMIN_* in .env) and the kons, from Kitsuden's signed
+  # registry. It starts Kitsuden inside this container, on loopback only, does both, and stops it;
+  # the real API below then starts with the kons already in the database, which is how kon-games
+  # (mounted only at a start) ends up working without a restart by hand.
+  kitsuden_bootstrap:
+    <<: *kitsuden-api
+    user: "0:0"
+    restart: "no"
+    depends_on:
+      kitsuden_db:
+        condition: service_healthy
+      kitsuden_state:
+        condition: service_healthy
+      ktg_setup_files:
+        condition: service_completed_successfully
+    environment:
+      <<: *kitsuden-env
+      HOST: 127.0.0.1
+      ORIGIN: ${ORIGIN:-http://localhost:${KTG_CMS_PORT:-4430}}
+      KTG_ADMIN_NAME: ${KTG_ADMIN_NAME:-}
+      KTG_ADMIN_EMAIL: ${KTG_ADMIN_EMAIL:-}
+      KTG_ADMIN_PASSWORD: ${KTG_ADMIN_PASSWORD:-}
+      KTG_KONS: ${KTG_KONS:-kon-blog,kon-games}
+      KTG_SETUP_AGAIN: ${KTG_SETUP_AGAIN:-}
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -u
+        done_file=/ktg-setup/done
+        if [ -z "$$KTG_SETUP_AGAIN" ] && [ -f "$$done_file" ] && [ "$$(cat "$$done_file")" = "$$KTG_KONS" ]; then
+          echo "KTG setup: done earlier ($$KTG_KONS). To run it again, start once with KTG_SETUP_AGAIN=1."
+          exit 0
+        fi
+        # Kitsuden asks for this token to make the first administrator. It lives for this run only.
+        KITSUDEN_SETUP_TOKEN=$$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+        export KITSUDEN_SETUP_TOKEN
+        sh /app/docker/start-with-check.sh &
+        api=$$!
+        KITSUDEN_API_URL=http://127.0.0.1:3000 KTG_SETUP_TOKEN="$$KITSUDEN_SETUP_TOKEN" node /ktg-setup/full-setup.mjs &
+        setup=$$!
+        while kill -0 "$$setup" 2>/dev/null; do
+          if ! kill -0 "$$api" 2>/dev/null; then
+            kill "$$setup" 2>/dev/null
+            echo "KTG setup: Kitsuden stopped before the setup finished. Its reason is just above." >&2
+            exit 1
+          fi
+          sleep 2
+        done
+        wait "$$setup"
+        code=$$?
+        kill -TERM "$$api" 2>/dev/null
+        wait "$$api" 2>/dev/null
+        [ "$$code" = 0 ] || exit "$$code"
+        printf '%s' "$$KTG_KONS" > "$$done_file"
+        echo "KTG setup: finished. The API starts now."
+    volumes:
+      - *secrets
+      - kitsuden_uploads:/app/data
+      - ktg_setup:/ktg-setup
+    mem_limit: 1536m
+    logging: *logging
+
+  kitsuden_api:
+    <<: *kitsuden-api
+    user: "0:0"
+    restart: unless-stopped
+    depends_on:
+      kitsuden_db:
+        condition: service_healthy
+      kitsuden_state:
+        condition: service_healthy
+      kitsuden_bootstrap:
+        condition: service_completed_successfully
+        # A setup that ran again may have installed a kon that mounts only at a start.
+        restart: true
+    environment:
+      <<: *kitsuden-env
+    command: ["sh", "/app/docker/start-with-check.sh"]
+    ports:
+      - "${KITSUDEN_BIND:-127.0.0.1}:${KITSUDEN_API_PORT:-4432}:3000"
+    volumes:
+      - *secrets
+      - kitsuden_uploads:/app/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:3000/live || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 120s
+    mem_limit: 1536m
+    logging: *logging
+
+  # Kitsuden's panel. It reaches the API by the name kitsuden_api.
+  kitsuden_admin:
+    image: "ktg-cms-full/kitsuden-admin:${KITSUDEN_REF:-3c3718b3d5d0936e62682f00e24ac87d424fef60}"
+    build:
+      context: "https://github.com/Kitsuden/kitsuden.git#${KITSUDEN_REF:-3c3718b3d5d0936e62682f00e24ac87d424fef60}"
+      dockerfile: docker/Dockerfile.prod
+      target: admin
+    restart: unless-stopped
+    depends_on:
+      kitsuden_api:
+        condition: service_healthy
+    ports:
+      - "${KITSUDEN_BIND:-127.0.0.1}:${KITSUDEN_ADMIN_PORT:-4431}:8080"
+    mem_limit: 128m
+    logging: *logging
+
+  ktg_cms:
+    image: ${KTG_CMS_IMAGE:-ghcr.io/kitsuden/ktg-cms:latest}
+    restart: unless-stopped
+    depends_on:
+      kitsuden_api:
+        condition: service_healthy
+    environment:
+      KITSUDEN_API_URL: http://kitsuden_api:3000
+      ORIGIN: ${ORIGIN:-http://localhost:${KTG_CMS_PORT:-4430}}
+      KTG_SITES: ${KTG_SITES:-}
+      ADDRESS_HEADER: ${ADDRESS_HEADER:-}
+      XFF_DEPTH: ${XFF_DEPTH:-1}
+    ports:
+      - "${KTG_CMS_BIND:-127.0.0.1}:${KTG_CMS_PORT:-4430}:3000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 192m
+    logging: *logging
+
+volumes:
+  kitsuden_secrets:
+  kitsuden_postgres:
+  kitsuden_valkey:
+  kitsuden_uploads:
+  ktg_setup:

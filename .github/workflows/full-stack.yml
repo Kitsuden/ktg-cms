@@ -1,0 +1,104 @@
+name: Full stack
+
+# compose.full.yml, for real: on a clean machine it builds Kitsuden, starts everything, and a
+# script does what a person does first (sign in, write an article, save a game's glossary).
+# It takes about five minutes and builds a lot, so it runs when the files it is made of change, on
+# demand, and once a week (the kons come from a registry that moves).
+on:
+  pull_request:
+    paths:
+      - compose.full.yml
+      - .env.full.example
+      - server/full-setup.mjs
+      - tests/full-stack-smoke.mjs
+      - Dockerfile
+      - .github/workflows/full-stack.yml
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: full-stack-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  up:
+    name: Whole stack from compose.full.yml
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      # This checkout's CMS, so the first-run script under test is the one in the image.
+      - name: Build the CMS image
+        run: docker build -t ktg-cms:ci .
+
+      # As the README says: copy the example, write the account. The password is made here and
+      # lives for this run.
+      - name: Settings
+        run: |
+          cp .env.full.example .env
+          password="Ci-$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
+          {
+            echo "KTG_ADMIN_EMAIL=ci@ktg-cms.test"
+            echo "KTG_ADMIN_PASSWORD=$password"
+            echo "KTG_CMS_IMAGE=ktg-cms:ci"
+          } >> .env
+          docker compose -f compose.full.yml config --quiet
+
+      - name: Build Kitsuden
+        run: docker compose -f compose.full.yml build
+
+      - name: Start
+        run: |
+          docker compose -f compose.full.yml up -d
+          docker compose -f compose.full.yml ps -a
+
+      - name: What the first run did
+        if: always()
+        run: docker compose -f compose.full.yml logs --no-color kitsuden_secrets ktg_setup_files kitsuden_bootstrap | grep -E -A12 "KTG setup|Secrets ready|ERROR|ABORTED" | cut -c1-400 || true
+
+      - name: Wait for the CMS
+        run: |
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -m 5 -w '%{http_code}' -L http://localhost:4430/ || true)
+            [ "$code" = 200 ] && { echo "CMS answers after ${i}x3s"; break; }
+            [ "$i" = 60 ] && { echo "CMS did not answer: $code"; exit 1; }
+            sleep 3
+          done
+          docker compose -f compose.full.yml logs --no-color ktg_cms | tail -n 20
+
+      - name: Use it
+        run: |
+          set -a; . ./.env; set +a
+          node tests/full-stack-smoke.mjs
+
+      # A second `up` must change nothing: the first run is not repeated, and the data is there.
+      - name: Start again
+        run: |
+          docker compose -f compose.full.yml up -d
+          docker compose -f compose.full.yml logs --no-color kitsuden_bootstrap | grep "done earlier"
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -m 5 -w '%{http_code}' http://localhost:4432/live || true)
+            [ "$code" = 200 ] && break
+            [ "$i" = 60 ] && { echo "the API did not come back: $code"; exit 1; }
+            sleep 3
+          done
+          set -a; . ./.env; set +a
+          node tests/full-stack-smoke.mjs
+
+      - name: Logs
+        if: failure()
+        run: |
+          docker compose -f compose.full.yml ps -a
+          docker compose -f compose.full.yml logs --no-color --tail 200
