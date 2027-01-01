@@ -164,7 +164,8 @@ services:
     logging: *logging
 
   # Once: the first administrator (KTG_ADMIN_* in .env) and the kons, from Kitsuden's signed
-  # registry. It starts Kitsuden inside this container, on loopback only, does both, and stops it;
+  # registry. It starts Kitsuden inside this container, on loopback only and with the database's
+  # admin account for the kons' migrations, does both, and stops it;
   # the real API below then starts with the kons already in the database, which is how kon-games
   # (mounted only at a start) ends up working without a restart by hand.
   kitsuden_bootstrap:
@@ -197,6 +198,13 @@ services:
           echo "KTG setup: done earlier ($$KTG_KONS). To run it again, start once with KTG_SETUP_AGAIN=1."
           exit 0
         fi
+        # kon-blog's first migration replaces a helper function the core owns, which the limited
+        # account Kitsuden gives a running API for new tables may not do. For this one run the kons'
+        # migrations use the admin account, the one that runs them at every container start. Both
+        # addresses are the same text on purpose: Kitsuden's start script then leaves the roles alone.
+        admin="postgresql://$$POSTGRES_USER:$$(cat /kitsuden-secrets/postgres_password)@$$KITSUDEN_DB_HOST:5432/$$POSTGRES_DB" || exit 1
+        export DATABASE_ADMIN_URL="$$admin" DATABASE_DDL_URL="$$admin"
+        unset admin
         # Kitsuden asks for this token to make the first administrator. It lives for this run only.
         KITSUDEN_SETUP_TOKEN=$$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
         export KITSUDEN_SETUP_TOKEN

@@ -97,7 +97,8 @@ tells it):
 2. Creates the database and runs Kitsuden's migrations.
 3. Makes the first administrator from `KTG_ADMIN_EMAIL` and `KTG_ADMIN_PASSWORD`.
 4. Installs kon-blog and kon-games from Kitsuden's signed registry, the way its panel does (a plan,
-   then exactly that plan), and switches them on.
+   then exactly that plan), and switches them on. Their migrations run with the database's admin
+   account, as at every container start; the API that serves afterwards does not have it.
 5. Starts the API, the panel and this app.
 
 Steps 3 and 4 happen once. Afterwards you can delete `KTG_ADMIN_PASSWORD` from `.env`; the next

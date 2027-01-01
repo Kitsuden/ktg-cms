@@ -66,7 +66,7 @@ jobs:
 
       - name: What the first run did
         if: always()
-        run: docker compose -f compose.full.yml logs --no-color kitsuden_secrets ktg_setup_files kitsuden_bootstrap | grep -E "KTG setup|Secrets|\+ |ERROR|ABORTED" || true
+        run: docker compose -f compose.full.yml logs --no-color kitsuden_secrets ktg_setup_files kitsuden_bootstrap | grep -E -A12 "KTG setup|Secrets ready|ERROR|ABORTED" | cut -c1-400 || true
 
       - name: Wait for the CMS
         run: |
