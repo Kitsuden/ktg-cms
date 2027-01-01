@@ -59,15 +59,17 @@ No Kitsuden yet? [The whole stack](#the-whole-stack) starts one with it, from on
 
 | | Tested with | |
 | --- | --- | --- |
-| Kitsuden | 0.9.5-beta (`8fa04bb`, main of 2026-12-31) | sign-in, the library, presence rooms, content releases |
-| kon-blog | 2.7.1 | everything editorial; 2.7.0 is the oldest that has it all |
+| Kitsuden | 0.9.5-beta (`3c3718b`, main of 2027-01-01) | sign-in, the library, presence rooms, content releases |
+| kon-blog | 2.7.2 | everything editorial; 2.7.0 is the oldest that has it all |
 | kon-games | 2.6.0 | optional: the game picker, glossaries and «Día de parche» |
 
 Kitsuden's panel installs both kons from its official registry. The cards that pick from another
 kon's lists (builds, maps, tier lists, decks) need that kon; without it the card asks for the value
-by hand. The whole app was run against these versions before 0.2.1: sign-in, two people on one
-article (lock and presence), autosave, review, the library, a game's glossary, a patch-day release
-and translations.
+by hand. The whole app was run before 0.2.1 against Kitsuden `8fa04bb` and kon-blog 2.7.1, which
+differ from these only in how a kon's tables are installed: sign-in, two people on one article (lock
+and presence), autosave, review, the library, a game's glossary, a patch-day release and
+translations. The versions above are the ones [the whole stack](#the-whole-stack) starts and its
+test signs in to.
 
 ### The whole stack
 
@@ -98,8 +100,7 @@ tells it):
 2. Creates the database and runs Kitsuden's migrations.
 3. Makes the first administrator from `KTG_ADMIN_EMAIL` and `KTG_ADMIN_PASSWORD`.
 4. Installs kon-blog and kon-games from Kitsuden's signed registry, the way its panel does (a plan,
-   then exactly that plan), and switches them on. Their migrations run with the database's admin
-   account, as at every container start; the API that serves afterwards does not have it.
+   then exactly that plan), and switches them on.
 5. Starts the API, the panel and this app.
 
 Steps 3 and 4 happen once. Afterwards you can delete `KTG_ADMIN_PASSWORD` from `.env`; the next
@@ -117,8 +118,9 @@ give it a second step (2FA) before the first start has finished.
 - **More kons**: Kitsuden's panel, Kons → Catalog. Or add them to `KTG_KONS` (with the password
   back in `.env`) and `up -d`: the step runs again and the API restarts.
 - **Update this app**: `docker compose -f compose.full.yml pull ktg_cms`, then `up -d`.
-- **Update Kitsuden**: `KITSUDEN_REF` in `.env` (a full commit hash, a tag or a branch), then
-  `up -d --build`. Its migrations run at the start; back up first.
+- **Update Kitsuden**: `KITSUDEN_REF` in `.env` (a full commit hash, a tag or a branch, not older
+  than the one in `compose.full.yml`), then `up -d --build`. Its migrations run at the start; back
+  up first.
 - **Back up**: the database and the media are two volumes.
   `docker compose -f compose.full.yml exec kitsuden_db pg_dump -U kitsuden kitsuden | gzip > kitsuden.sql.gz`
   for the first; `kitsuden_uploads` holds the second. Nothing here does it on a schedule.

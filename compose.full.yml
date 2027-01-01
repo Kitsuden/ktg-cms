@@ -19,11 +19,12 @@
 name: ktg-cms-full
 
 # Kitsuden at the commit this app was tested with. Another one: KITSUDEN_REF in .env (a full commit
-# hash, a tag or a branch), then `up -d --build`.
+# hash, a tag or a branch), then `up -d --build`. Not an older one: this is the first commit on
+# which a running Kitsuden installs kon-blog and kon-games from the registry.
 x-kitsuden-api: &kitsuden-api
-  image: "ktg-cms-full/kitsuden-api:${KITSUDEN_REF:-8fa04bbb5192964961cb73a0fe98c6c8da662528}"
+  image: "ktg-cms-full/kitsuden-api:${KITSUDEN_REF:-3c3718b3d5d0936e62682f00e24ac87d424fef60}"
   build:
-    context: "https://github.com/Kitsuden/kitsuden.git#${KITSUDEN_REF:-8fa04bbb5192964961cb73a0fe98c6c8da662528}"
+    context: "https://github.com/Kitsuden/kitsuden.git#${KITSUDEN_REF:-3c3718b3d5d0936e62682f00e24ac87d424fef60}"
     dockerfile: docker/Dockerfile.prod
     target: api
 
@@ -164,8 +165,7 @@ services:
     logging: *logging
 
   # Once: the first administrator (KTG_ADMIN_* in .env) and the kons, from Kitsuden's signed
-  # registry. It starts Kitsuden inside this container, on loopback only and with the database's
-  # admin account for the kons' migrations, does both, and stops it;
+  # registry. It starts Kitsuden inside this container, on loopback only, does both, and stops it;
   # the real API below then starts with the kons already in the database, which is how kon-games
   # (mounted only at a start) ends up working without a restart by hand.
   kitsuden_bootstrap:
@@ -198,13 +198,6 @@ services:
           echo "KTG setup: done earlier ($$KTG_KONS). To run it again, start once with KTG_SETUP_AGAIN=1."
           exit 0
         fi
-        # kon-blog's first migration replaces a helper function the core owns, which the limited
-        # account Kitsuden gives a running API for new tables may not do. For this one run the kons'
-        # migrations use the admin account, the one that runs them at every container start. Both
-        # addresses are the same text on purpose: Kitsuden's start script then leaves the roles alone.
-        admin="postgresql://$$POSTGRES_USER:$$(cat /kitsuden-secrets/postgres_password)@$$KITSUDEN_DB_HOST:5432/$$POSTGRES_DB" || exit 1
-        export DATABASE_ADMIN_URL="$$admin" DATABASE_DDL_URL="$$admin"
-        unset admin
         # Kitsuden asks for this token to make the first administrator. It lives for this run only.
         KITSUDEN_SETUP_TOKEN=$$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
         export KITSUDEN_SETUP_TOKEN
@@ -266,9 +259,9 @@ services:
 
   # Kitsuden's panel. It reaches the API by the name kitsuden_api.
   kitsuden_admin:
-    image: "ktg-cms-full/kitsuden-admin:${KITSUDEN_REF:-8fa04bbb5192964961cb73a0fe98c6c8da662528}"
+    image: "ktg-cms-full/kitsuden-admin:${KITSUDEN_REF:-3c3718b3d5d0936e62682f00e24ac87d424fef60}"
     build:
-      context: "https://github.com/Kitsuden/kitsuden.git#${KITSUDEN_REF:-8fa04bbb5192964961cb73a0fe98c6c8da662528}"
+      context: "https://github.com/Kitsuden/kitsuden.git#${KITSUDEN_REF:-3c3718b3d5d0936e62682f00e24ac87d424fef60}"
       dockerfile: docker/Dockerfile.prod
       target: admin
     restart: unless-stopped
