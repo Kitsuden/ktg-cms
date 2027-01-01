@@ -213,7 +213,7 @@ describe("the demo translates with «AI»", () => {
 });
 
 describe("the proxy lets the release routes through, and only those", () => {
-  const hooks = readFileSync(join(__dirname, "..", "src", "hooks.server.ts"), "utf-8");
+  const hooks = readFileSync(join(__dirname, "..", "src", "lib", "server", "routes.ts"), "utf-8");
   const source = /prefix: "\/api\/releases",[\s\S]*?rest: (\/.*\/),/.exec(hooks)?.[1];
   const rest = new RegExp(source!.slice(1, -1));
   const id = "77777777-7777-4777-8777-777777777777";

@@ -132,7 +132,7 @@ describe("the demo serves the declared types and their lists", () => {
 });
 
 describe("the proxy", () => {
-  const hooks = readFileSync(join(__dirname, "..", "src", "hooks.server.ts"), "utf-8");
+  const hooks = readFileSync(join(__dirname, "..", "src", "lib", "server", "routes.ts"), "utf-8");
   it.each(["/api/page-builder/block-types", "/api/data-sets", "/api/builder/definitions", "/api/cardsim/games"])("lets %s through as a GET of the exact list", (path) => {
     expect(hooks).toContain(`{ prefix: "${path}", upstream: "${path}", rest: null, methods: new Set(["GET"]) }`);
   });

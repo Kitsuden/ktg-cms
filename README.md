@@ -53,6 +53,20 @@ One container next to any Kitsuden that has kon-blog (kon-games adds the glossar
 It keeps no data and no key, so it needs no database and no volume, and it runs on any Docker host
 (amd64 or arm64): a VPS, Coolify, Portainer, Dokploy, a NAS.
 
+### What it needs
+
+| | Tested with | |
+| --- | --- | --- |
+| Kitsuden | 0.9.5-beta (main of 2026-12-31) | sign-in, the library, presence rooms, content releases |
+| kon-blog | 2.7.1 | everything editorial; 2.7.0 is the oldest that has it all |
+| kon-games | 2.6.0 | optional: the game picker, glossaries and «Día de parche» |
+
+Kitsuden's panel installs both kons from its official registry. The cards that pick from another
+kon's lists (builds, maps, tier lists, decks) need that kon; without it the card asks for the value
+by hand. The whole app was run against these versions before 0.2.1: sign-in, two people on one
+article (lock and presence), autosave, review, the library, a game's glossary, a patch-day release
+and translations.
+
 ### With docker compose
 
 ```bash
@@ -174,7 +188,7 @@ The image runs `node server.js` as a non-root user on a read-only filesystem.
   and editors; the same person in two tabs is one face, a dropped socket comes back on its own, and
   a refusal ends it quietly. The room gives ids only, and an editor cannot list the team, so the
   names come from the session, the post's author and the lock's holder; anyone else is «Alguien
-  del equipo». Needs the core's presence authorizer (branch `feat/live-presence-releases`); the
+  del equipo». The
   rooms live in each API process's memory, so with several API replicas two people on different
   ones do not see each other. In the demo, Marta Ortega opens the article a moment after you.
 - **Panel**: status, planned date, back to draft, review (request, approve, ask for changes),
@@ -193,10 +207,10 @@ The image runs `node server.js` as a non-root user on a read-only filesystem.
 ## What it does not do yet
 
 - Twitch and Google sign-in (design decisions 11 and 12) and machine translation (decision 13).
-- The site's side lives in the site, not here: Valhalla's preview page, spoiler, bracket and
-  build, the reader's wall, the outdated-patch notice and the wiki cards are in Kitsuden/valhalla
-  PR #3, and its half of «Editar en la web» in the branch `feat/edit-from-cms`. For the preview to
-  load inside this app, the site needs `PUBLIC_CMS_ORIGIN` set to this app's origin.
+- The site's side lives in the site, not here. Kitsuden/valhalla has it in `main`: the preview
+  page, spoiler, bracket and build, the reader's wall, the outdated-patch notice, the wiki cards
+  and its half of «Editar en la web». For the preview to load inside this app, the site needs
+  `PUBLIC_CMS_ORIGIN` set to this app's origin. Another site has to draw those itself.
 - The cover is not changed from «Editar en la web» (a click on it says so).
 
 ## Checks
